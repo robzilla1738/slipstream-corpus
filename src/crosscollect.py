@@ -83,6 +83,15 @@ def frontmost_process(name):
     return out == "true"
 
 
+def until_true(check, timeout=1.2, interval=0.05):
+    deadline = time.time() + timeout
+    value = check()
+    while not value and time.time() < deadline:
+        time.sleep(interval)
+        value = check()
+    return value
+
+
 def collect_cross_episode(seed=100000, episode_id=None, workflow="browser_textedit_reference_update"):
     from playwright.sync_api import sync_playwright
     task = generate_cross_task(seed, episode_id, workflow=workflow); episode_id = task["episode_id"]
@@ -127,33 +136,31 @@ def collect_cross_episode(seed=100000, episode_id=None, workflow="browser_texted
                 dispatch_start = monotonic_ms()
                 if action["op"] == "focus_window":
                     require_osascript('tell application "TextEdit" to activate', timeout=5)
-                    time.sleep(0.5)
-                    ok = frontmost_process("TextEdit")
+                    ok = until_true(lambda: frontmost_process("TextEdit"), timeout=1.0)
                     step_ok = ok; expected = {"frontmost": "TextEdit"}; observed = {"frontmost": "TextEdit" if ok else "other"}
                 elif action["op"] == "shortcut" and action["keys"] == ["cmd", "f"]:
                     require_osascript('tell application "System Events" to keystroke "f" using command down', timeout=5)
-                    time.sleep(0.4)
+                    until_true(lambda: textedit_ax_state().get("find_open") is True, timeout=1.0)
                     ax = textedit_ax_state(); step_ok = ax["find_open"] is True
                     expected = {"find_open": True}; observed = {"find_open": ax["find_open"], "ax": ax}
                 elif action["op"] == "type" and action.get("context") == "find_field":
                     require_osascript('tell application "System Events" to keystroke ' + json.dumps(action["text"]), timeout=8)
-                    time.sleep(0.3)
+                    until_true(lambda: textedit_ax_state().get("find_value") == action["text"], timeout=1.0)
                     ax = textedit_ax_state(); step_ok = ax["find_value"] == action["text"]
                     expected = {"find_value": action["text"]}; observed = {"find_value": ax["find_value"], "ax": ax}
                 elif action["op"] == "batch":
                     require_osascript('tell application "System Events" to key code 36\ndelay 0.3\ntell application "System Events" to key code 53', timeout=8)
-                    time.sleep(0.4)
+                    until_true(lambda: textedit_ax_state().get("selected_text") == task["find_text"], timeout=1.0)
                     ax = textedit_ax_state(); step_ok = ax["selected_text"] == task["find_text"]
                     expected = {"selected_text": task["find_text"]}; observed = {"selected_text": ax["selected_text"], "ax": ax}
                 elif action["op"] == "type" and action.get("context") == "document_selection":
                     require_osascript('tell application "System Events" to keystroke ' + json.dumps(action["text"]), timeout=8)
-                    time.sleep(0.4)
+                    until_true(lambda: document_text() == task["expected_content"], timeout=1.0)
                     text = document_text(); step_ok = text == task["expected_content"]
                     expected = {"document_text": task["expected_content"]}; observed = {"document_text": text}
                 elif action["op"] == "shortcut" and action["keys"] == ["cmd", "s"]:
                     require_osascript('tell application "System Events" to keystroke "s" using command down', timeout=5)
-                    time.sleep(0.7)
-                    step_ok = target.read_text() == task["expected_content"]
+                    step_ok = until_true(lambda: target.read_text() == task["expected_content"], timeout=1.2)
                     expected = {"saved_bytes_sha256": sha256_bytes(task["expected_content"].encode())}; observed = {"saved_bytes_sha256": sha256_bytes(target.read_bytes())}
                 else:
                     close_textedit_document(target.name); time.sleep(0.35)
