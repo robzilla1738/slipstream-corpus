@@ -25,12 +25,24 @@ VENDORS = ["Northstar Electric", "Beacon Plumbing", "Summit HVAC", "Ironclad Sup
 
 def ensure_ops_binary():
     APP_BINARY.parent.mkdir(parents=True, exist_ok=True)
-    if APP_BINARY.exists() and APP_BINARY.stat().st_mtime >= APP_SOURCE.stat().st_mtime:
-        return APP_BINARY
-    proc = subprocess.run(["swiftc", str(APP_SOURCE), "-o", str(APP_BINARY), "-framework", "Cocoa"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
-    if proc.returncode != 0:
-        raise RuntimeError("NativeOps compile failed: " + proc.stderr.decode("utf-8", "replace")[-1000:])
+    if not (APP_BINARY.exists() and APP_BINARY.stat().st_mtime >= APP_SOURCE.stat().st_mtime):
+        proc = subprocess.run(["swiftc", str(APP_SOURCE), "-o", str(APP_BINARY), "-framework", "Cocoa"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+        if proc.returncode != 0:
+            raise RuntimeError("NativeOps compile failed: " + proc.stderr.decode("utf-8", "replace")[-1000:])
+    for lane in ("A", "B", "C"):
+        lane_bin = lane_binary(lane)
+        if (not lane_bin.exists()) or lane_bin.stat().st_mtime < APP_BINARY.stat().st_mtime:
+            import shutil
+            shutil.copy2(str(APP_BINARY), str(lane_bin))
     return APP_BINARY
+
+
+def lane_binary(lane):
+    return APP_BINARY.parent / ("NativeOps" + lane)
+
+
+def lane_proc_name(lane):
+    return "NativeOps" + lane if lane else "NativeOps"
 
 
 def slug(value):
@@ -503,9 +515,10 @@ def verify_native_ops(task, action, state, events, submission, focused_key=None)
     return {"check": "native_ops_state_v1", "expected": expected, "observed": observed, "step_verified": bool(ok), "invariants": {"fixture_process": True}}
 
 
-def cleanup_nativeops_processes(except_pid=None):
+def cleanup_nativeops_processes(except_pid=None, proc_name="NativeOps"):
     try:
-        proc = subprocess.run(["pgrep", "-f", str(APP_BINARY) + " --spec"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+        binary = str(APP_BINARY if proc_name == "NativeOps" else APP_BINARY.parent / proc_name)
+        proc = subprocess.run(["pgrep", "-f", binary + " --spec"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
         for token in proc.stdout.decode().split():
             pid = int(token)
             if except_pid and pid == except_pid:
@@ -518,7 +531,7 @@ def cleanup_nativeops_processes(except_pid=None):
         pass
 
 
-def collect_native_ops_episode(workflow, seed, episode_id=None):
+def collect_native_ops_episode(workflow, seed, episode_id=None, proc_name="NativeOps"):
     binary = ensure_ops_binary()
     task = generate_native_ops_task(workflow, seed, episode_id)
     episode_id = task["episode_id"]
@@ -534,19 +547,20 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
     write_json_atomic(spec_path, spec)
     started = utc_now(); decisions = []; timings = {"actions": []}; error = None; final_ok = False; proc = None
     try:
-        cleanup_nativeops_processes()
+        cleanup_nativeops_processes(proc_name=proc_name)
         time.sleep(0.1)
-        proc = subprocess.Popen([str(binary), "--spec", str(spec_path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        run_binary = binary if proc_name == "NativeOps" else (APP_BINARY.parent / proc_name)
+        proc = subprocess.Popen([str(run_binary), "--spec", str(spec_path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         deadline = time.time() + 8
         while time.time() < deadline and not (state_dir / "state.json").exists():
             time.sleep(0.15)
-        require_osascript('tell application "System Events" to tell process "NativeOps" to set frontmost to true', timeout=5)
+        require_osascript('tell application "System Events" to tell process "' + proc_name + '" to set frontmost to true', timeout=5)
         planned = planned_native_ops_actions(task)
         recent = []
         outcomes = []
         cached_controls = None
         for step, action in enumerate(planned, 1):
-            obs = capture_screen(episode_dir, episode_id, step, window_owner="NativeOps", ax_owner="NativeOps")
+            obs = capture_screen(episode_dir, episode_id, step, window_owner=proc_name, ax_owner=proc_name)
             if cached_controls is None:
                 cached_controls = native_ops_controls(obs, task)
             obs["controls"] = [dict(c) for c in cached_controls] + [dict(c) for c in obs.get("ax_controls", [])]
@@ -561,15 +575,15 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
                     raise RuntimeError(f"missing control {action['control']}")
             dispatch_start = monotonic_ms()
             if action["op"] == "press_key" and action.get("key") == "tab":
-                ax_focus(control_map[action["control"]]["ax"])
+                ax_focus(control_map[action["control"]]["ax"], proc=proc_name)
             elif action.get("control"):
                 if action["op"] in ("type", "replace_text"):
-                    select_all = 'keystroke "a" using command down\n' if action["op"] == "replace_text" else ''
-                    script = 'tell application "System Events"\ntell process "NativeOps"\nset focused of ' + control_map[action["control"]]["ax"] + ' to true\nend tell\n' + select_all + 'keystroke ' + json.dumps(action["text"]) + '\nend tell'
-                    require_osascript(script, timeout=8)
+                    ax_set_value(proc_name, control_map[action["control"]]["ax"], action["text"])
                 else:
-                    ax_click(control_map[action["control"]]["ax"])
+                    ax_click(control_map[action["control"]]["ax"], proc=proc_name)
             if action["op"] == "type" and not action.get("control"):
+                if proc_name != "NativeOps":
+                    raise RuntimeError("control-less typing is not parallel-safe")
                 ax_type(action["text"])
             time.sleep(0.05)
             dispatch_ms = monotonic_ms() - dispatch_start
@@ -625,12 +639,37 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
     return {"episode_id": episode_id, "ok": final_ok, "decisions": len(decisions) if final_ok else 0, "error": error, "path": str(episode_dir.relative_to(PROJECT_ROOT))}
 
 
-def collect_native_ops_batch(workflow, episodes=3, start_seed=500000):
-    results = []
-    for i in range(episodes):
-        seed = start_seed + i * 47
-        try:
-            results.append(collect_native_ops_episode(workflow, seed))
-        except Exception as exc:
-            results.append({"episode_id": f"nativeops-{workflow}-{seed:08x}", "ok": False, "decisions": 0, "error": str(exc)})
-    return {"workflow": workflow, "episodes": len(results), "ok_episodes": sum(1 for r in results if r.get("ok")), "accepted_decisions": sum(int(r.get("decisions", 0)) for r in results if r.get("ok")), "results": results}
+LANES = ["A", "B", "C"]
+
+
+def _lane_episode(args):
+    workflow, seed, lane = args
+    proc_name = lane_proc_name(lane)
+    try:
+        return collect_native_ops_episode(workflow, seed, proc_name=proc_name)
+    except Exception as exc:
+        return {"episode_id": f"nativeops-{workflow}-{seed:08x}", "ok": False, "decisions": 0, "error": str(exc)}
+
+
+def collect_native_ops_batch(workflow, episodes=3, start_seed=500000, workers=3):
+    ensure_ops_binary()
+    jobs = [(workflow, start_seed + i * 47, LANES[i % min(workers, len(LANES))]) for i in range(episodes)]
+    if workers and workers > 1 and episodes > 1:
+        import threading
+        lanes = min(workers, len(LANES))
+        lane_queues = [[] for _ in range(lanes)]
+        for index, job in enumerate(jobs):
+            lane_queues[index % lanes].append((index, job))
+        results_by_index = {}
+
+        def run_lane(queue):
+            for index, job in queue:
+                results_by_index[index] = _lane_episode((job[0], job[1], LANES[index % lanes]))
+
+        threads = [threading.Thread(target=run_lane, args=(q,)) for q in lane_queues if q]
+        for t in threads: t.start()
+        for t in threads: t.join()
+        results = [results_by_index[i] for i in range(len(jobs))]
+    else:
+        results = [_lane_episode(j) for j in jobs]
+    return {"workflow": workflow, "episodes": len(results), "ok_episodes": sum(1 for r in results if r.get("ok")), "accepted_decisions": sum(int(r.get("decisions", 0)) for r in results if r.get("ok")), "workers": workers, "results": results}
