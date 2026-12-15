@@ -333,6 +333,36 @@ def job_resource_class(job_type, config=None):
     return "misc"
 
 
+def screen_lane_category(job_type):
+    if job_type == "collect_cross_handoff":
+        return "cross_app"
+    return "native_mac"
+
+
+def select_screen_candidate(conn, candidates):
+    screen = []
+    for row in candidates:
+        cfg = json.loads(row["config_json"] or "{}")
+        if job_resource_class(row["job_type"], cfg) == "screen":
+            screen.append(row)
+    if len(screen) < 2:
+        return None
+    native = sorted((r for r in screen if screen_lane_category(r["job_type"]) == "native_mac"), key=lambda r: r["created_at"])
+    cross = sorted((r for r in screen if screen_lane_category(r["job_type"]) == "cross_app"), key=lambda r: r["created_at"])
+    if not native:
+        return cross[0] if cross else None
+    if not cross:
+        return native[0]
+    recent = conn.execute(
+        """SELECT job_type FROM jobs WHERE job_type IN ('collect_cross_handoff','collect_native_ops','collect_native_textedit','collect_native_finder','collect_native_workbench')
+           AND status IN ('running','leased','complete') ORDER BY updated_at DESC LIMIT 3"""
+    ).fetchall()
+    recent_cross = sum(1 for r in recent if screen_lane_category(r["job_type"]) == "cross_app")
+    if len(recent) >= 2 and recent_cross == 0:
+        return cross[0]
+    return native[0]
+
+
 def spawn_leased_job(row):
     key = row["job_key"]
     env = dict(os.environ)
@@ -396,12 +426,15 @@ def cmd_supervise(args):
                 candidates = runnable_jobs(conn)
                 chosen = None
                 active_types = {row["job_type"] for row in conn.execute("SELECT DISTINCT job_type FROM jobs WHERE status IN ('leased','running')").fetchall()}
+                screen_choice = select_screen_candidate(conn, candidates)
                 for candidate in candidates:
                     if candidate["job_key"] in running:
                         continue
                     if candidate["job_type"].startswith("ingest_") and candidate["job_type"] in active_types:
                         continue
                     resource = job_resource_class(candidate["job_type"], json.loads(candidate["config_json"] or "{}"))
+                    if resource == "screen" and screen_choice is not None and candidate["job_key"] != screen_choice["job_key"]:
+                        continue
                     used_keys = set()
                     for active in conn.execute("SELECT job_key,job_type,config_json FROM jobs WHERE status IN ('leased','running')").fetchall():
                         try:
