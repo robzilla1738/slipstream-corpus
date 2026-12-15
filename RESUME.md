@@ -79,3 +79,8 @@ Controlling plan is now quality-first per external review + owner direction
    diversity; native Mac real-app diversity beyond NativeOps.
 
 Collection continues in parallel; scaling is secondary to the quality gates above.
+Additional owed item found during pilot validation: 27% of cross-app decisions have
+empty AX controls (TextEdit flatten intermittently absent; browser half of cross
+episodes has no DOM control grounding at all — merge playwright controls into cross
+observations in the next wave). Vision rows for those frames fall back to unmarked
+images since there is nothing to overlay.
