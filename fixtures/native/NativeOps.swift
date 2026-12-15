@@ -55,8 +55,33 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         spec = decoded
     }
 
+    func radioOptionWidth(_ option: String) -> CGFloat {
+        return max(CGFloat(78), CGFloat(22 + option.count * 8))
+    }
+
+    func radioRowCount(_ field: FieldSpec) -> Int {
+        var x: CGFloat = 205
+        var rows = 1
+        for option in field.options ?? [] {
+            let width = radioOptionWidth(option)
+            if x > 205 && x + width > 620 {
+                rows += 1
+                x = 205
+            }
+            x += width + 8
+        }
+        return rows
+    }
+
     func buildWindow() {
-        let height = CGFloat(max(300, 150 + spec.fields.count * 42))
+        var layoutHeight: CGFloat = 0
+        for field in spec.fields {
+            layoutHeight += 42
+            if field.type == "radio" {
+                layoutHeight += CGFloat(radioRowCount(field) - 1) * 34
+            }
+        }
+        let height = CGFloat(max(300, 150 + Int(layoutHeight)))
         window = NSWindow(contentRect: NSRect(x: 260, y: 220, width: 650, height: height), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = spec.title
         window.isReleasedWhenClosed = false
@@ -86,14 +111,20 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             } else if field.type == "radio" {
                 var x: CGFloat = 205
                 var buttons: [NSButton] = []
+                var radioY = y
                 for option in field.options ?? [] {
+                    let width = radioOptionWidth(option)
+                    if x > 205 && x + width > 620 {
+                        radioY -= 34
+                        x = 205
+                    }
                     let button = NSButton(radioButtonWithTitle: option, target: self, action: #selector(radioChanged(_:)))
                     button.identifier = NSUserInterfaceItemIdentifier(field.key + ":" + option)
-                    button.frame = NSRect(x: x, y: y, width: max(CGFloat(78), CGFloat(22 + option.count * 8)), height: 24)
+                    button.frame = NSRect(x: x, y: radioY, width: width, height: 24)
                     button.state = (field.initial == option) ? .on : .off
                     content.addSubview(button)
                     buttons.append(button)
-                    x += button.frame.width + 8
+                    x += width + 8
                 }
                 radioButtons[field.key] = buttons
                 values[field.key] = field.initial ?? ""
@@ -106,6 +137,9 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                 values[field.key] = field.initial_bool ?? false
             }
             y -= 42
+            if field.type == "radio" {
+                y -= CGFloat(radioRowCount(field) - 1) * 34
+            }
         }
         for index in 0..<textInputs.count {
             textInputs[index].nextKeyView = textInputs[(index + 1) % textInputs.count]
