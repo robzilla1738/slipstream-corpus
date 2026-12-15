@@ -129,8 +129,10 @@ def execute_job(conn, row):
     if job_type == "verify_export":
         loader = fresh_module("loader")
         result = loader.verify_export(PROJECT_ROOT / "data" / "exports" / "current", full=bool(config.get("full", True)))
+        training_views = fresh_module("training_views")
+        result["training_views"] = training_views.validate_training_views(PROJECT_ROOT / "data" / "exports" / "current")
         write_json_atomic(REPORTS_ROOT / "export-verify.json", result)
-        if not result.get("pass"):
+        if not result.get("pass") or not (result.get("training_views") or {}).get("pass"):
             raise RuntimeError(f"export verification failed: {result.get('errors', [])[:3]}")
         return result, {"rows": sum(result.get("rows", {}).values())}, {}
     if job_type == "audit":
@@ -587,10 +589,13 @@ def cmd_release(args):
 
 def cmd_verify_export(args):
     from loader import verify_export
-    result = verify_export(args.root or DATA_ROOT / "exports" / "current", full=not args.sample_only)
+    root = args.root or DATA_ROOT / "exports" / "current"
+    result = verify_export(root, full=not args.sample_only)
+    from training_views import validate_training_views
+    result["training_views"] = validate_training_views(root)
     write_json_atomic(REPORTS_ROOT / "export-verify.json", result)
     print_json(result)
-    return 0 if result.get("pass") else 1
+    return 0 if result.get("pass") and (result.get("training_views") or {}).get("pass") else 1
 
 
 def cmd_build_eval(args):

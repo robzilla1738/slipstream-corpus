@@ -1033,6 +1033,7 @@ def release_acceptance():
     gates["cpu_preprocessing_verified"] = cpu_ok
     gates["export_loader_verified"] = export_ok
     gates["export_portability_corruption_verified"] = robustness_ok
+    gates["training_views_sampler_contract_verified"] = (export_verify_report.get("training_views") or {}).get("pass") is True
     gates["qwen_portable_export_preprocessing"] = portable_preprocess_ok
     gates["restart_recovery_documented"] = all((PROJECT_ROOT / name).exists() for name in ("MISSION.md", "DECISIONS.md", "RESUME.md"))
     out_root = PROJECT_ROOT / export_info["out_root"]
