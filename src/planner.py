@@ -249,7 +249,7 @@ def plan_next_jobs(conn):
         # During controlled regeneration the multi-hour export chain must not
         # gate indexing: plan_next carries scan_and_index, and chaining it
         # behind export/audit starves the index while collection continues.
-        next_plan = enqueue(conn, "plan_next", {"planner_cycle": cycle + 1}, priority=25, depends_on=[verify])
+        next_plan = enqueue(conn, "plan_next", {"planner_cycle": cycle + 1}, priority=25)
         planned.append({"job_type": "verify_scan", "job_key": verify})
         planned.append({"job_type": "plan_next", "job_key": next_plan, "cycle": cycle + 1})
         state.update({
