@@ -126,7 +126,7 @@ COVERAGE_DEFAULTS = {
 
 def gui360_template_key(rec):
     group = rec.get("task", {}).get("leakage_group") or ""
-    match = re.search(r"gui360-trajectory-([A-Za-z0-9]+)_([0-9]+s?)_", group)
+    match = re.search(r"gui360-(?:trajectory|grounding)-([A-Za-z0-9]+)_([0-9]+s?)_", group)
     if match:
         return "gui360_" + match.group(1).lower() + "_task" + match.group(2)
     return None
@@ -167,6 +167,7 @@ def backfill_decision_coverage(conn):
     migrations = [
         ("coverage_backfill_v1", "SELECT DISTINCT path FROM decisions_index WHERE op IS NULL", " AND op IS NULL"),
         ("coverage_backfill_v2", "SELECT DISTINCT path FROM decisions_index WHERE family LIKE 'public_desktop_gui360%' AND template_key=family", " AND family LIKE 'public_desktop_gui360%' AND template_key=family"),
+        ("coverage_backfill_v3", "SELECT DISTINCT path FROM decisions_index WHERE family LIKE 'public_desktop_gui360%' AND template_key=family", " AND family LIKE 'public_desktop_gui360%' AND template_key=family"),
     ]
     total_updated = 0
     for key, path_sql, row_predicate in migrations:
