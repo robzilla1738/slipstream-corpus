@@ -249,6 +249,14 @@ def ax_type(text):
     require_osascript('tell application "System Events" to keystroke ' + json.dumps(text), timeout=8)
 
 
+def post_hardware_key(keycode):
+    import Quartz
+    for down in (True, False):
+        event = Quartz.CGEventCreateKeyboardEvent(None, keycode, down)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+        time.sleep(0.025)
+
+
 def physical_click_expr(expr):
     pos = parse_pair(ax_eval("position of " + expr))
     size = parse_pair(ax_eval("size of " + expr))
@@ -446,7 +454,7 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
                 raise RuntimeError(f"missing control {action['control']}")
             dispatch_start = monotonic_ms()
             if action["op"] == "press_key" and action.get("key") == "tab":
-                require_osascript('tell application "System Events" to key code 48', timeout=5)
+                post_hardware_key(48)
             elif action.get("control"):
                 if action["op"] == "type":
                     script = 'tell application "System Events"\ntell process "NativeOps"\nset focused of ' + control_map[action["control"]]["ax"] + ' to true\nend tell\nkeystroke ' + json.dumps(action["text"]) + '\nend tell'
