@@ -10,17 +10,18 @@ PLANNER_STATE = PROJECT_ROOT / "state" / "planner.json"
 # remaining fixture families are still being built. These are planner limits,
 # not quality exemptions.
 FAMILY_CAPS = {
-    "controlled_web_project_register": 20000,
-    "controlled_web_change_order_form": 20000,
-    "controlled_web_rfi_grid": 20000,
-    "controlled_web_change_order_recovery": 20000,
+    "controlled_web_project_register": 6000,
+    "controlled_web_change_order_form": 8000,
+    "controlled_web_rfi_grid": 5000,
+    "controlled_web_change_order_recovery": 10000,
+    "controlled_web_invoice_approval": 15000,
     "public_web_trace": 60000,
     "public_desktop_gui360_use": 100000,
     "public_desktop_gui360_grounding": 40000,
-    "native_mac_textedit_documents": 200000,
-    "native_finder_file_rename": 150000,
-    "native_mac_workbench_work_order": 200000,
-    "cross_app_browser_textedit_handoff": 150000,
+    "native_mac_textedit_documents": 60000,
+    "native_finder_file_rename": 30000,
+    "native_mac_workbench_work_order": 50000,
+    "cross_app_browser_textedit_handoff": 30000,
 }
 
 
@@ -42,6 +43,7 @@ def plan_next_jobs(conn):
     form_seed = int(state.get("next_form_seed", 50000))
     grid_seed = int(state.get("next_grid_seed", 70000))
     recovery_seed = int(state.get("next_recovery_seed", 140000))
+    invoice_seed = int(state.get("next_invoice_seed", 200000))
     native_seed = int(state.get("next_native_seed", 90000))
     finder_seed = int(state.get("next_finder_seed", 120000))
     cross_seed = int(state.get("next_cross_seed", 100000))
@@ -53,6 +55,7 @@ def plan_next_jobs(conn):
     form_n = counts.get("controlled_web_change_order_form", 0)
     grid_n = counts.get("controlled_web_rfi_grid", 0)
     recovery_n = counts.get("controlled_web_change_order_recovery", 0)
+    invoice_n = counts.get("controlled_web_invoice_approval", 0)
     public_n = counts.get("public_web_trace", 0)
     gui360_n = counts.get("public_desktop_gui360_use", 0)
     grounding_n = counts.get("public_desktop_gui360_grounding", 0)
@@ -87,6 +90,12 @@ def plan_next_jobs(conn):
         planned.append({"job_type": "collect_web_recovery", "job_key": key, "episodes": episodes, "start_seed": recovery_seed})
         deps.append(key)
         recovery_seed += episodes * 37 + 1000
+    if invoice_n < FAMILY_CAPS["controlled_web_invoice_approval"]:
+        episodes = 50
+        key = enqueue(conn, "collect_web_invoice", {"episodes": episodes, "start_seed": invoice_seed, "headless": True, "workers": 6, "planner_cycle": cycle}, priority=12)
+        planned.append({"job_type": "collect_web_invoice", "job_key": key, "episodes": episodes, "start_seed": invoice_seed})
+        deps.append(key)
+        invoice_seed += episodes * 41 + 1000
     if public_n < FAMILY_CAPS["public_web_trace"]:
         key = enqueue(conn, "ingest_webchain", {"max_windows": 20, "max_decisions": 100, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "ingest_webchain", "job_key": key, "max_decisions": 100})
@@ -162,6 +171,7 @@ def plan_next_jobs(conn):
         "next_finder_seed": finder_seed,
         "next_cross_seed": cross_seed,
         "next_recovery_seed": recovery_seed,
+        "next_invoice_seed": invoice_seed,
         "next_workbench_seed": workbench_seed,
         "updated_at": utc_now(),
         "last_counts": counts,

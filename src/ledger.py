@@ -73,6 +73,17 @@ def migrate(conn: sqlite3.Connection) -> None:
           task_seed INTEGER,
           path TEXT NOT NULL,
           export_eligible INTEGER NOT NULL DEFAULT 0,
+          op TEXT,
+          template_key TEXT,
+          app_family TEXT,
+          skill TEXT,
+          difficulty INTEGER,
+          target_size_bucket TEXT,
+          modality TEXT,
+          history_bucket TEXT,
+          loading_behavior TEXT,
+          correction_type TEXT,
+          language TEXT,
           created_at TEXT NOT NULL
         );
         CREATE UNIQUE INDEX IF NOT EXISTS idx_decisions_dedup ON decisions_index(dedup_hash);
@@ -138,6 +149,19 @@ def migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE decisions_index ADD COLUMN task_seed INTEGER")
     except sqlite3.OperationalError:
         pass
+    existing = {r["name"] for r in conn.execute("PRAGMA table_info(decisions_index)")}
+    for name, typ in {
+        "op": "TEXT", "template_key": "TEXT", "app_family": "TEXT", "skill": "TEXT", "difficulty": "INTEGER",
+        "target_size_bucket": "TEXT", "modality": "TEXT", "history_bucket": "TEXT", "loading_behavior": "TEXT",
+        "correction_type": "TEXT", "language": "TEXT",
+    }.items():
+        if name not in existing:
+            try:
+                conn.execute(f"ALTER TABLE decisions_index ADD COLUMN {name} {typ}")
+            except sqlite3.OperationalError:
+                pass
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_decisions_template ON decisions_index(template_key)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_decisions_skill ON decisions_index(skill)")
     conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)", (str(SCHEMA_VERSION),))
 
 

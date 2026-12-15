@@ -152,9 +152,49 @@ def compact_target(target):
     return {"op": "batch", "actions": [dict(x) for x in target.get("actions", [])]}
 
 
-def episode_id_for(trajectory_id, row_index):
+
+
+def compact_grounding_instruction(text):
+    """Convert GUI-360 grounding step rationales into compact locate queries.
+
+    The upstream grounding prompt often contains first-person planning or
+    justification. That prose is not an admissible user goal. We retain only a
+    deterministic visual-target extraction; rows that cannot be confidently
+    rewritten are rejected instead of importing chain-of-thought-like text.
+    Keyboard- and scroll-only rationales are rejected because a single point is
+    not a defensible visual target for those actions.
+    """
+    t = " ".join(str(text or "").split())
+    if not t:
+        return None
+    m = re.search(r"select '([^']+)' from the '([^']+)'([^.,;]*)", t, re.I)
+    if m:
+        tail = " ".join(m.group(3).strip().split())
+        return f"Locate the '{m.group(1)}' option in the '{m.group(2)}'{(' ' + tail) if tail else ''}."
+    m = re.search(r"(?:input|type|enter) '([^']+)' into(?: the)? ([^.,;]+)", t, re.I)
+    if m:
+        dest = " ".join(m.group(2).strip().split())
+        dest = re.split(r"\s+(?:to finish|to complete|so that|that will|which will)\b", dest, flags=re.I)[0]
+        return f"Locate the input target for typing '{m.group(1)}' into {dest}."
+    m = re.search(r"(?:click|press)(?:ing)?(?: the)? '([^']+)'(?:\s+(button|option|tab|icon|link|checkbox|menu item|cell|control|dropdown arrow))?", t, re.I)
+    if m:
+        noun = (" " + m.group(2)) if m.group(2) else ""
+        cm = re.search(r"in the '([^']+)' (dialog|window|pane|panel|menu|tab)", t, re.I)
+        cont = f" in the '{cm.group(1)}' {cm.group(2)}" if cm else ""
+        return f"Locate the '{m.group(1)}'{noun}{cont}."
+    m = re.search(r"select cell ([A-Z]+[0-9]+)", t, re.I)
+    if m:
+        return f"Locate cell {m.group(1).upper()}."
+    if len(t) < 150 and re.match(r"^(Click|Select|Locate)\b", t) and not re.search(r"\b(because|since|this will|next logical|to proceed|I need|I should|I will)\b", t, re.I):
+        body = t.split(".")[0]
+        body = re.sub(r"^(Click|Select)\s+", "Locate ", body, flags=re.I)
+        return body + "."
+    return None
+
+
+def episode_id_for(trajectory_id, row_index, adapter=2):
     clean = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(trajectory_id or "unknown")).strip("-") or "unknown"
-    return f"gui360-{clean[:66]}-{stable_hash({'trajectory': trajectory_id, 'row': row_index, 'adapter': 2})[:8]}-a2"
+    return f"gui360-{clean[:66]}-{stable_hash({'trajectory': trajectory_id, 'row': row_index, 'adapter': adapter})[:8]}-a{adapter}"
 
 
 def convert_trajectory(row, row_index, shard_name, max_steps=None):
@@ -388,16 +428,17 @@ def convert_grounding_row(row, row_index, shard_name):
     metadata = json.loads(row.get("metadata") or "{}")
     others = metadata.get("others") or {}
     trajectory_id = others.get("id") or f"grounding-row-{row_index}"
-    episode_id = episode_id_for("grounding-" + str(trajectory_id), row_index)
+    episode_id = episode_id_for("grounding-" + str(trajectory_id), row_index, adapter=3)
     try:
         messages = json.loads(row.get("messages") or "[]")
     except Exception:
         return None, {"reason": "messages_parse_failure", "episode_id": episode_id, "trajectory_id": trajectory_id}
     if len(messages) < 2 or not row.get("images"):
         return None, {"reason": "grounding_fields_missing", "episode_id": episode_id, "trajectory_id": trajectory_id}
-    instruction = message_text(messages[0])
+    raw_instruction = message_text(messages[0])
+    instruction = compact_grounding_instruction(raw_instruction)
     if not instruction or text_sensitive(instruction):
-        return None, {"reason": "instruction_missing_or_sensitive", "episode_id": episode_id, "trajectory_id": trajectory_id}
+        return None, {"reason": "instruction_not_compactly_groundable_or_sensitive", "episode_id": episode_id, "trajectory_id": trajectory_id}
     assistant = messages[1]
     calls = assistant.get("tool_calls") or []
     coordinate = None
@@ -435,7 +476,7 @@ def convert_grounding_row(row, row_index, shard_name):
     if not stats.get("valid") or stats.get("blank"):
         return None, {"reason": "invalid_or_blank_image", "episode_id": episode_id, "decision_id": decision_id, "trajectory_id": trajectory_id}
     frame_id = f"{decision_id}-frame-{blob['sha256'][:10]}"
-    target = {"op": "click", "point": point}
+    target = {"op": "locate", "point": point}
     record = {
         "schema_version": "slipstream.decision.v1",
         "decision_id": decision_id,
@@ -466,8 +507,8 @@ def convert_grounding_row(row, row_index, shard_name):
             "license": "MIT",
             "attribution": "GUI-360 authors and cua-lite converters",
             "permission": "admit_official_train_grade_b_after_checks",
-            "adapter_revision": 2,
-            "model_generated_portions_removed": ["assistant_prose", "chain_of_thought_fields"],
+            "adapter_revision": 3,
+            "model_generated_portions_removed": ["assistant_prose", "chain_of_thought_fields", "first_person_step_rationale"],
         },
         "task": {
             "family": "public_desktop_gui360_grounding",
@@ -475,12 +516,12 @@ def convert_grounding_row(row, row_index, shard_name):
             "os": others.get("os"),
             "leakage_group": f"gui360-grounding-{trajectory_id}",
             "split_group": "gui360-grounding-train",
-            "instruction_revision": 1,
+            "instruction_revision": 2,
         },
         "audit_only": {
             "pre_frame": frame_id,
             "post_frame": frame_id,
-            "check": "gui360_grounding_license_alignment_geometry_privacy_v2",
+            "check": "gui360_grounding_license_alignment_geometry_privacy_v3",
             "expected": {"alignment": "single_point_action_matches_single_image", "license": "MIT", "official_split": "train"},
             "observed": {"image_width": width, "image_height": height, "privacy": privacy, "source_resolution": others.get("resolution"), "source_coordinate": coordinate},
             "step_verified": True,

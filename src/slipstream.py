@@ -171,6 +171,12 @@ def execute_job(conn, row):
         if result["accepted_decisions"] <= 0:
             raise RuntimeError(f"recovery collection produced no accepted decisions: {result}")
         return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
+    if job_type == "collect_web_invoice":
+        invoicecollect = fresh_module("invoicecollect")
+        result = invoicecollect.collect_invoice_batch(episodes=int(config.get("episodes", 40)), start_seed=int(config.get("start_seed", 200000)), headless=bool(config.get("headless", True)), workers=int(config.get("workers", 6)))
+        if result["accepted_decisions"] <= 0:
+            raise RuntimeError(f"invoice collection produced no accepted decisions: {result}")
+        return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
     if job_type == "collect_web_grid":
         gridcollect = fresh_module("gridcollect")
         result = gridcollect.collect_grid_batch(episodes=int(config.get("episodes", 50)), start_seed=int(config.get("start_seed", 60000)), headless=bool(config.get("headless", True)), workers=int(config.get("workers", 1)))

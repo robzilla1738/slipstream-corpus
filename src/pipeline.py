@@ -70,6 +70,78 @@ def validate_decision_record(rec: dict):
     return errors
 
 
+
+
+def target_size_bucket(rec):
+    target = rec.get("target", {})
+    box = target.get("box")
+    if not box and target.get("ref"):
+        for control in rec.get("input", {}).get("observation", {}).get("controls") or []:
+            if control.get("ref") == target.get("ref") or control.get("key") == target.get("control_key"):
+                box = control.get("box")
+                break
+    if not box or len(box) != 4:
+        return "unmeasured"
+    try:
+        w = max(0, float(box[2]) - float(box[0])); h = max(0, float(box[3]) - float(box[1]))
+    except Exception:
+        return "unmeasured"
+    side = min(w, h)
+    if side < 20:
+        return "tiny_lt_20px"
+    if side < 50:
+        return "small_20_49px"
+    if side < 150:
+        return "medium_50_149px"
+    return "large_150px_plus"
+
+
+def history_bucket(rec):
+    n = len(rec.get("input", {}).get("recent") or [])
+    if n == 0:
+        return "history_0"
+    if n <= 2:
+        return "history_1_2"
+    if n <= 4:
+        return "history_3_4"
+    return "history_5_plus"
+
+
+COVERAGE_DEFAULTS = {
+    "controlled_web_project_register": ("browser_table", "table_filter_export", 2, "web_ui", "static_table", "none"),
+    "controlled_web_change_order_form": ("browser_form", "validated_form_entry", 2, "web_ui", "async_modal", "none"),
+    "controlled_web_change_order_recovery": ("browser_form", "error_recovery_form", 3, "web_ui", "async_modal", "incorrect_or_missing_prefill"),
+    "controlled_web_rfi_grid": ("browser_grid", "tabular_batch_edit", 3, "web_ui", "editable_grid", "none"),
+    "controlled_web_invoice_approval": ("browser_table_form", "invoice_review_approval", 3, "web_ui", "async_modal", "none"),
+    "native_mac_textedit_documents": ("native_document_app", "document_edit_format", 3, "native_gui", "live_app", "none"),
+    "native_finder_file_rename": ("native_file_manager", "file_rename_management", 2, "native_gui", "live_app", "none"),
+    "native_mac_workbench_work_order": ("native_form_app", "native_form_validation", 3, "native_gui", "modal_confirmation", "incorrect_initial_control_state"),
+    "cross_app_browser_textedit_handoff": ("cross_app_browser_native", "cross_application_transfer", 4, "mixed_gui", "multi_app_live", "none"),
+    "public_web_trace": ("public_web", "real_web_workflow", 3, "web_ui", "unknown_live_web", "unknown"),
+    "public_desktop_gui360_use": ("public_desktop", "real_desktop_workflow", 4, "desktop_gui", "unknown_live_desktop", "unknown"),
+    "public_desktop_gui360_grounding": ("public_desktop", "visual_grounding", 1, "desktop_gui", "static_frame", "none"),
+}
+
+
+def decision_coverage(rec):
+    family = rec.get("task", {}).get("family") or "unknown"
+    app, skill, difficulty, modality, loading, correction = COVERAGE_DEFAULTS.get(family, ("unknown", "unmapped", 2, "unknown", "unknown", "unknown"))
+    explicit = rec.get("task", {}).get("coverage") or {}
+    return {
+        "op": rec.get("target", {}).get("op", "missing"),
+        "template_key": explicit.get("template_key") or family,
+        "app_family": explicit.get("app_family") or app,
+        "skill": explicit.get("skill") or skill,
+        "difficulty": int(explicit.get("difficulty") or difficulty),
+        "target_size_bucket": target_size_bucket(rec),
+        "modality": explicit.get("modality") or modality,
+        "history_bucket": history_bucket(rec),
+        "loading_behavior": explicit.get("loading_behavior") or loading,
+        "correction_type": explicit.get("correction_type") or correction,
+        "language": explicit.get("language") or "en",
+    }
+
+
 def split_for_group(group: str) -> str:
     bucket = int(stable_hash({"split_group": group, "policy": "grouped-v1"})[:8], 16) % 100
     if bucket < 5:
@@ -77,6 +149,36 @@ def split_for_group(group: str) -> str:
     if bucket < 15:
         return "dev"
     return "train"
+
+
+
+
+def backfill_decision_coverage(conn):
+    done = conn.execute("SELECT value FROM meta WHERE key='coverage_backfill_v1'").fetchone()
+    if done and done["value"] == "done":
+        return 0
+    paths = [r["path"] for r in conn.execute("SELECT DISTINCT path FROM decisions_index WHERE op IS NULL").fetchall()]
+    updated = 0
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for rel in paths:
+            path = PROJECT_ROOT / rel
+            if not path.exists():
+                continue
+            for rec in read_jsonl(path):
+                cov = decision_coverage(rec)
+                updated += conn.execute(
+                    """UPDATE decisions_index SET op=?,template_key=?,app_family=?,skill=?,difficulty=?,target_size_bucket=?,modality=?,history_bucket=?,loading_behavior=?,correction_type=?,language=?
+                       WHERE decision_id=? AND op IS NULL""",
+                    (cov["op"], cov["template_key"], cov["app_family"], cov["skill"], cov["difficulty"], cov["target_size_bucket"], cov["modality"], cov["history_bucket"], cov["loading_behavior"], cov["correction_type"], cov["language"], rec.get("decision_id")),
+                ).rowcount
+        conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('coverage_backfill_v1','done')")
+        log_event(conn, "coverage_backfill", {"paths": len(paths), "rows_updated": updated})
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return updated
 
 
 def scan_and_index(conn=None, full=False):
@@ -88,6 +190,7 @@ def scan_and_index(conn=None, full=False):
     """
     conn = conn or connect()
     migrate(conn)
+    backfill_decision_coverage(conn)
     stats = Counter()
     errors = []
     rows = []
@@ -149,6 +252,7 @@ def scan_and_index(conn=None, full=False):
                 continue
             grade = rec["audit_only"].get("grade", "C") if ep_pass else "C"
             split = split_for_group(rec["task"].get("split_group", rec.get("episode_id", "unknown")))
+            coverage = decision_coverage(rec)
             row = {
                 "decision_id": rec["decision_id"], "episode_id": rec["episode_id"], "split": split, "grade": grade,
                 "family": rec["task"].get("family"), "primary_origin": rec["provenance"].get("primary_origin"),
@@ -158,6 +262,7 @@ def scan_and_index(conn=None, full=False):
                 "task_seed": rec["task"].get("seed"),
                 "path": str((epdir / "decisions.jsonl").relative_to(PROJECT_ROOT)),
                 "export_eligible": 1 if ep_pass and grade in ("A", "B") else 0,
+                **coverage,
             }
             ep_rows.append(row)
             stats["valid"] += 1
@@ -185,11 +290,13 @@ def scan_and_index(conn=None, full=False):
                 conn.execute("DELETE FROM decisions_index WHERE episode_id=?", (episode_id,))
         for row in rows:
             conn.execute(
-                """INSERT INTO decisions_index(decision_id,episode_id,split,grade,family,primary_origin,dedup_hash,frame_hash,target_hash,goal_hash,leakage_group,task_seed,path,export_eligible,created_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                """INSERT INTO decisions_index(decision_id,episode_id,split,grade,family,primary_origin,dedup_hash,frame_hash,target_hash,goal_hash,leakage_group,task_seed,path,export_eligible,op,template_key,app_family,skill,difficulty,target_size_bucket,modality,history_bucket,loading_behavior,correction_type,language,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     row["decision_id"], row["episode_id"], row["split"], row["grade"], row["family"], row["primary_origin"],
-                    row["dedup_hash"], row["frame_hash"], row["target_hash"], row["goal_hash"], row["leakage_group"], row["task_seed"], row["path"], row["export_eligible"], utc_now(),
+                    row["dedup_hash"], row["frame_hash"], row["target_hash"], row["goal_hash"], row["leakage_group"], row["task_seed"], row["path"], row["export_eligible"],
+                    row["op"], row["template_key"], row["app_family"], row["skill"], row["difficulty"], row["target_size_bucket"], row["modality"],
+                    row["history_bucket"], row["loading_behavior"], row["correction_type"], row["language"], utc_now(),
                 ),
             )
         for st in state_updates:
@@ -440,41 +547,49 @@ def privacy_sample_audit(max_per_family=2):
     return result
 
 
-def quality_distribution_report():
-    ops = Counter(); families = Counter(); origins = Counter(); grades = Counter(); episodes = Counter(); target_sizes = Counter()
-    total = 0
-    for epdir in iter_episode_dirs() or []:
-        _summary, decisions = load_episode(epdir)
-        if decisions:
-            episodes[decisions[0].get("task", {}).get("family", "unknown")] += 1
-        for rec in decisions:
-            total += 1
-            target = rec.get("target", {})
-            ops[target.get("op", "missing")] += 1
-            family = rec.get("task", {}).get("family", "unknown")
-            families[family] += 1
-            origins[rec.get("provenance", {}).get("primary_origin", "unknown")] += 1
-            grades[rec.get("audit_only", {}).get("grade", "unknown")] += 1
-            box = target.get("box") or (rec.get("input", {}).get("observation", {}).get("controls") or [{}])[0].get("box") if target.get("ref") else target.get("box")
-            if box and len(box) == 4:
-                w = max(0, box[2] - box[0]); h = max(0, box[3] - box[1])
-                target_sizes["tiny_lt_20px" if min(w, h) < 20 else "small_20_49px" if min(w, h) < 50 else "medium_50_149px" if min(w, h) < 150 else "large_150px_plus"] += 1
-    top = families.most_common(10)
-    lines = ["# Slipstream quality distribution", "", f"Generated: {utc_now()}", "", f"Canonical decisions scanned: {total}", "", "## Top families/templates", ""]
+def quality_distribution_report(conn=None):
+    conn = conn or connect()
+    total = conn.execute("SELECT COUNT(*) n FROM decisions_index WHERE export_eligible=1").fetchone()["n"]
+
+    def counter_for(column):
+        rows = conn.execute(f"SELECT COALESCE({column},'unknown') k,COUNT(*) n FROM decisions_index WHERE export_eligible=1 GROUP BY COALESCE({column},'unknown')").fetchall()
+        return Counter({r["k"]: r["n"] for r in rows})
+
+    families = counter_for("family")
+    ops = counter_for("op")
+    target_sizes = counter_for("target_size_bucket")
+    grades = counter_for("grade")
+    templates = counter_for("template_key")
+    coverage = {}
+    for column in ("app_family", "skill", "difficulty", "target_size_bucket", "modality", "history_bucket", "loading_behavior", "correction_type", "language"):
+        coverage[column] = dict(counter_for(column))
+    top = templates.most_common(10)
+    shares = [n / max(total, 1) for n in templates.values()]
+    effective_workflows = round(1.0 / sum(x * x for x in shares), 2) if shares else 0
+    top10_share = sum(n for _name, n in top) / max(total, 1)
+    episode_count = conn.execute("SELECT COUNT(DISTINCT episode_id) n FROM decisions_index WHERE export_eligible=1").fetchone()["n"]
+    lines = ["# Slipstream quality distribution", "", f"Generated: {utc_now()}", "", f"Eligible indexed decisions: {total}", f"Episodes represented: {episode_count}", f"Effective independent workflow count: {effective_workflows}", f"Top ten template share: {top10_share:.1%}", "", "## Top templates", ""]
     for name, count in top:
-        lines.append(f"- {name}: {count} decisions ({count / max(total, 1):.1%}), {episodes[name]} episodes")
+        lines.append(f"- {name}: {count} decisions ({count / max(total, 1):.1%})")
     lines += ["", "## Action operations", ""]
     for name, count in ops.most_common():
         lines.append(f"- {name}: {count} ({count / max(total, 1):.1%})")
-    lines += ["", "## Target size buckets", ""]
-    for name, count in target_sizes.most_common():
-        lines.append(f"- {name}: {count} ({count / max(total, 1):.1%})")
-    lines += ["", "## Grades", ""]
+    lines += ["", "## Coverage matrix", ""]
+    for column, values in coverage.items():
+        lines.append(f"### {column}")
+        for name, count in sorted(values.items(), key=lambda x: (-x[1], x[0])):
+            lines.append(f"- {name}: {count} ({count / max(total, 1):.1%})")
+        lines.append("")
+    lines += ["## Grades", ""]
     for name, count in grades.most_common():
         lines.append(f"- {name}: {count} ({count / max(total, 1):.1%})")
-    lines += ["", "Automatic distribution report only; visual review evidence is in review-gallery.html. No human review is claimed."]
+    lines += ["", "Aggregates are SQL index aggregates over export-eligible canonical rows. Visual review evidence is in review-gallery.html. No human review is claimed."]
     write_bytes_atomic(REPORTS_ROOT / "quality.md", ("\n".join(lines) + "\n").encode("utf-8"))
-    return {"operations": dict(ops), "families": dict(families), "target_sizes": dict(target_sizes), "top_templates": top, "effective_episode_count": sum(episodes.values())}
+    return {
+        "operations": dict(ops), "families": dict(families), "target_sizes": dict(target_sizes), "top_templates": top,
+        "episode_count": episode_count, "effective_workflow_count": effective_workflows, "top10_template_share": round(top10_share, 4),
+        "coverage_matrix": coverage,
+    }
 
 
 def throughput_report(conn, total_decisions):
@@ -683,7 +798,7 @@ def audit_corpus():
     negative = negative_control_audit()
     gallery = build_review_gallery()
     privacy = privacy_sample_audit()
-    quality = quality_distribution_report()
+    quality = quality_distribution_report(conn)
     throughput = throughput_report(conn, counts["decisions"])
     result = {
         "generated_at": utc_now(),
@@ -706,6 +821,8 @@ def audit_corpus():
             "review_gallery_present": bool(gallery.get("families")),
             "train_target_met": train >= TRAIN_TARGET,
             "grade_a_80_percent": (grade_a / total) >= 0.8,
+            "effective_workflows_200": quality["effective_workflow_count"] >= 200,
+            "top10_templates_not_dominant": quality["top10_template_share"] <= 0.5,
             "eval_pack_4000": (read_json(DATA_ROOT / "exports" / "evaluation" / "manifest.json", {}) or {}).get("case_count") == EVAL_TARGET and (read_json(DATA_ROOT / "exports" / "evaluation" / "manifest.json", {}) or {}).get("evaluator_selftest_pass") is True,
             "cpu_preprocessing_verified": (read_json(REPORTS_ROOT / "preprocessing-compatibility.json", {}) or {}).get("cpu_preprocessing_verified") is True,
         },

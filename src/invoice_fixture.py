@@ -1,0 +1,34 @@
+import json
+
+INVOICE_PAGE = r"""<!doctype html>
+<html><head><meta charset="utf-8"><title>Slipstream Invoice Review</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172230;background:#edf1f6}body{margin:0;padding:24px}.app{max-width:1080px;margin:auto;background:white;border:1px solid #c8d2df;border-radius:12px;padding:22px;box-shadow:0 8px 24px #69768c33}h1{font-size:22px;margin:0 0 4px}.sub{color:#657386;font-size:13px;margin-bottom:16px}.toolbar{display:flex;gap:12px;align-items:end;background:#f7f9fc;border:1px solid #dce3ec;border-radius:9px;padding:12px}label{display:flex;flex-direction:column;font-size:12px;font-weight:650;color:#4d5b70;gap:5px}input,select{font-size:14px;padding:7px;border:1px solid #a9b6c7;border-radius:6px;background:white}button{font-size:14px;border:1px solid #1c63b7;background:#2174d4;color:white;border-radius:7px;padding:8px 13px}button.secondary{background:white;color:#24557f;border-color:#8fa7c3}table{border-collapse:collapse;width:100%;margin-top:16px;font-size:13px}th{background:#eaf0f7;text-align:left;color:#3c4b60}th,td{padding:8px;border-bottom:1px solid #e2e7ee}tbody tr{cursor:pointer}tbody tr.selected{background:#dcecff}.status{font-weight:700}.needs{color:#9b5b00}.variance{color:#a12626}.detail{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:18px;border:1px solid #dce3ec;border-radius:9px;padding:16px;background:#fbfcfe}.detail h2{grid-column:1/3;font-size:17px;margin:0}.check{display:flex;flex-direction:row;align-items:center;gap:7px}.actions{grid-column:1/3;display:flex;justify-content:flex-end;gap:10px}.msg{grid-column:1/3;min-height:20px;color:#a12626;font-weight:650}.modal-back{position:fixed;inset:0;background:#14202b88;display:none;align-items:center;justify-content:center}.modal{width:440px;background:white;border-radius:10px;padding:20px;box-shadow:0 15px 40px #0008}.modal h2{font-size:18px;margin:0 0 10px}.modal p{font-size:14px;color:#49566b}.buttons{display:flex;justify-content:flex-end;gap:10px}.small{font-size:11px;color:#778397;margin-top:14px}.meta{margin-left:auto;color:#687589;font-size:12px;align-self:center}</style>
+</head><body><div class="app">
+<h1>Invoice Review Console</h1><div class="sub">Synthetic accounts-payable workflow fixture</div>
+<div class="toolbar"><label>Vendor<select id="vendor-filter" data-control="vendor-filter" aria-label="Vendor"><option value="All">All</option></select></label><label>Invoice search<input id="invoice-search" data-control="invoice-search" aria-label="Invoice search" placeholder="INV-0000"></label><div class="meta" id="count"></div></div>
+<table aria-label="Invoices"><thead><tr><th>Invoice</th><th>Vendor</th><th>Status</th><th>Due</th><th>Amount</th></tr></thead><tbody id="rows"></tbody></table>
+<section class="detail" id="detail"><h2 id="detail-title">Select an invoice</h2><label>Cost code<select id="cost-code" data-control="cost-code" aria-label="Cost code"><option value="">Choose…</option></select></label><label>Tax amount<input id="tax-amount" data-control="tax-amount" aria-label="Tax amount" placeholder="0.00"></label><label class="check"><input type="checkbox" id="scope-verified" data-control="scope-verified"> Scope and receipt verified</label><div class="msg" id="message" aria-live="polite"></div><div class="actions"><button class="secondary" data-control="hold-button" id="hold">Place on hold</button><button data-control="approve-button" id="approve">Approve invoice</button></div></section>
+<div class="small">Fixture seed <span id="seed"></span>; all vendors and invoices are synthetic.</div></div>
+<div class="modal-back" id="modalback"><div class="modal" role="dialog" aria-label="Confirm approval"><h2>Confirm invoice approval</h2><p id="summary"></p><div class="buttons"><button class="secondary" data-control="cancel-modal" id="cancel">Go back</button><button data-control="confirm-button" id="confirm">Confirm approval</button></div></div></div>
+<script>
+const BOOT=__BOOT_JSON__;document.getElementById('seed').textContent=BOOT.seed;
+const el=id=>document.getElementById(id);const rows=BOOT.rows;
+for(const x of BOOT.vendors)el('vendor-filter').insertAdjacentHTML('beforeend',`<option>${x}</option>`);
+for(const x of BOOT.cost_codes)el('cost-code').insertAdjacentHTML('beforeend',`<option>${x}</option>`);
+let selectedId='';
+function visible(){const v=el('vendor-filter').value,q=el('invoice-search').value.trim().toLowerCase();return rows.filter(r=>(v==='All'||r.vendor===v)&&(!q||r.id.toLowerCase().includes(q)))}
+function renderRows(){const v=visible();el('rows').innerHTML=v.map(r=>`<tr data-control="row-${r.id}" data-id="${r.id}" class="${r.id===selectedId?'selected':''}"><td>${r.id}</td><td>${r.vendor}</td><td class="status ${r.status==='Variance'?'variance':'needs'}">${r.status}</td><td>${r.due}</td><td>${r.amount}</td></tr>`).join('');el('count').textContent=`${v.length} of ${rows.length} shown`;for(const tr of document.querySelectorAll('tbody tr'))tr.addEventListener('click',()=>selectInvoice(tr.dataset.id))}
+function selectInvoice(id){selectedId=id;const r=rows.find(x=>x.id===id);el('detail-title').textContent=`${r.id} · ${r.vendor} · ${r.amount}`;el('message').textContent='';renderRows()}
+function payload(){return {episode:BOOT.episode,seed:BOOT.seed,invoice_id:selectedId,vendor:(rows.find(x=>x.id===selectedId)||{}).vendor||'',cost_code:el('cost-code').value,tax:el('tax-amount').value,verified:el('scope-verified').checked}}
+el('vendor-filter').addEventListener('change',renderRows);el('invoice-search').addEventListener('input',renderRows);
+el('approve').addEventListener('click',()=>{const p=payload();if(!p.invoice_id||!p.cost_code||!p.tax||!p.verified){el('message').textContent='Select the invoice, complete coding and tax, and verify scope.';return}el('message').textContent='';el('summary').textContent=`Approve ${p.invoice_id} from ${p.vendor} with cost code ${p.cost_code} and tax $${p.tax}?`;setTimeout(()=>{el('modalback').style.display='flex'},100+(BOOT.seed%150))});
+el('cancel').addEventListener('click',()=>{el('modalback').style.display='none'});
+el('confirm').addEventListener('click',async()=>{const res=await fetch('/api/invoice-approval',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload())});const body=await res.json();if(body.ok){el('modalback').style.display='none';el('message').style.color='#1b6b39';el('message').textContent=`Approved ${body.approval_id}`}});
+renderRows();
+</script></body></html>"""
+
+
+def render_invoice_page(task):
+    boot = {"seed": task["seed"], "episode": task["episode_id"], "rows": task["rows"], "vendors": task["vendors"], "cost_codes": task["cost_codes"]}
+    return INVOICE_PAGE.replace("__BOOT_JSON__", json.dumps(boot, separators=(",", ":"))).encode("utf-8")

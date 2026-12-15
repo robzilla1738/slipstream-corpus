@@ -56,7 +56,7 @@
       "allowed_use": "training with attribution",
       "canonical_url": "https://huggingface.co/datasets/cua-lite/GUI-360",
       "license": "MIT (upstream vyokky/GUI-360 lineage)",
-      "notes": "Bounded parquet adapter strips inline reasoning and assistant prose; coordinates are scaled into normalized stored-image pixels.",
+      "notes": "Bounded parquet adapter strips inline reasoning and assistant prose; coordinates are scaled into normalized stored-image pixels. Grounding adapter v3 converts first-person step rationales into compact locate queries or rejects rows that are not defensible visual targets.",
       "retrieval_date": "2026-12-15",
       "review_decision": "admit_official_desktop_use_train_grade_b_after_checks",
       "revision": "c6195ff35021eebb35b1335893c2b6aa824aeadf",
@@ -72,6 +72,17 @@
       "review_decision": "admit_generated",
       "revision": "native_workbench.v1",
       "source_id": "generated:native_workbench_fixture",
+      "source_split": "generated"
+    },
+    {
+      "allowed_use": "training",
+      "canonical_url": "local:src/invoice_fixture.py",
+      "license": "original generated synthetic fixture",
+      "notes": "Synthetic accounts-payable invoice review workflow; no upstream material or owner data.",
+      "retrieval_date": "2026-12-15",
+      "review_decision": "admit_generated",
+      "revision": "web_invoice.v1",
+      "source_id": "generated:web_invoice_fixture",
       "source_split": "generated"
     }
   ],

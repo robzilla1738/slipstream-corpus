@@ -163,10 +163,17 @@ class Gui360GroundingTests(unittest.TestCase):
         converted, err = convert_grounding_row(row, 0, "unit.parquet")
         self.assertIsNone(err)
         rec = converted["decisions"][0]
-        self.assertEqual(rec["target"]["op"], "click")
+        self.assertEqual(rec["target"]["op"], "locate")
         self.assertEqual(rec["target"]["point"], [79.872, 40.256])
         self.assertEqual(rec["provenance"]["primary_origin"], "grounding")
         self.assertEqual(rec["audit_only"]["grade"], "B")
+        self.assertEqual(rec["input"]["goal"], "Locate cell H4.")
+
+    def test_grounding_rationale_is_compactly_rewritten(self):
+        from import_gui360 import compact_grounding_instruction
+        raw = "To proceed with creating the table, I need to click the 'OK' button in the 'Create Table' dialog. This will confirm the range."
+        self.assertEqual(compact_grounding_instruction(raw), "Locate the 'OK' button in the 'Create Table' dialog.")
+        self.assertIsNone(compact_grounding_instruction("Since the API failed, I will use the keyboard shortcut. In Excel, pressing Ctrl+Shift+Right Arrow will select the range."))
 
 class RecoveryWorkflowTests(unittest.TestCase):
     def test_recovery_disturbances_have_corrective_actions(self):
@@ -192,3 +199,13 @@ class NativeWorkbenchTests(unittest.TestCase):
         self.assertEqual(len(actions), 10)
         self.assertEqual(actions[-1], {"op": "report_result", "result": "submitted"})
         self.assertIn("Native Workbench", task["instruction"])
+
+class InvoiceWorkflowTests(unittest.TestCase):
+    def test_invoice_task_and_actions_are_specific(self):
+        from invoicecollect import generate_invoice_task
+        task = generate_invoice_task(200001)
+        self.assertEqual(task["family"], "controlled_web_invoice_approval")
+        self.assertIn(task["target"]["id"], task["instruction"])
+        self.assertIn(task["vendor"], task["instruction"])
+        self.assertTrue(any(r["id"] == task["target"]["id"] for r in task["rows"]))
+        self.assertNotEqual(task["cost_code"], "")

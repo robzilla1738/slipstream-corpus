@@ -43,3 +43,12 @@ Publisher-described noncommercial terms. Excluded unless separate permission is 
 - Use: grade-A generated native Mac work-order workflows using standard AppKit controls
 - Modifications: synthetic values only; no owner data; independent event and submission state verification; final windows remain visible long enough for evidence capture
 - Attribution: Slipstream generated fixture
+
+### generated:web_invoice_fixture
+
+- Revision: `web_invoice.v1`
+- License evidence inspected: original generated fixture in this repository
+- Adapter/collector: `src/invoice_fixture.py`, `src/invoicecollect.py`
+- Use: grade-A generated controlled-web invoice review/approval workflows
+- Modifications: synthetic vendors/invoices only; independent server-side approval payload verification
+- Attribution: Slipstream generated fixture
