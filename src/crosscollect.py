@@ -197,7 +197,7 @@ def collect_cross_episode(seed=100000, episode_id=None, workflow="browser_texted
     context = None
     try:
         subprocess.run(["open", "-a", "TextEdit", str(target)], check=True, timeout=10)
-        time.sleep(0.8)
+        until_true(lambda: frontmost_process("TextEdit"), timeout=1.2) or time.sleep(0.2)
         try:
             osascript('tell application "TextEdit" to set bounds of window 1 to {550, 70, 1145, 730}', timeout=5)
         except Exception:
@@ -256,7 +256,7 @@ def collect_cross_episode(seed=100000, episode_id=None, workflow="browser_texted
                 step_ok = until_true(lambda: target.read_text() == task["expected_content"], timeout=1.2)
                 expected = {"saved_bytes_sha256": sha256_bytes(task["expected_content"].encode())}; observed = {"saved_bytes_sha256": sha256_bytes(target.read_bytes())}
             else:
-                close_textedit_document(target.name); time.sleep(0.35)
+                close_textedit_document(target.name); time.sleep(0.2)
                 neighbor_ok = sha256_bytes(neighbor.read_bytes()) == neighbor_hash
                 step_ok = target.read_text() == task["expected_content"] and neighbor_ok
                 expected = {"saved_sha256": sha256_bytes(task["expected_content"].encode()), "neighbor_sha256": neighbor_hash}
