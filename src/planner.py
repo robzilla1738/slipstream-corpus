@@ -222,7 +222,7 @@ def plan_next_jobs(conn):
         family = crosscollect.CROSS_VARIANTS[workflow]["family"] if workflow in crosscollect.CROSS_VARIANTS else "cross_app_browser_textedit_handoff"
         if not cross_open or counts.get(family, 0) >= FAMILY_CAPS.get(family, 30000) or has_open_job("collect_cross_handoff", workflow):
             continue
-        episodes = 4
+        episodes = 12
         if workflow == "browser_textedit_reference_update":
             start_seed = cross_seed
             cross_seed += episodes * 37 + 1000
