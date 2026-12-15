@@ -12,7 +12,7 @@ INVOICE_PAGE = r"""<!doctype html>
 <div class="small">Fixture seed <span id="seed"></span>; all vendors and invoices are synthetic.</div></div>
 <div class="modal-back" id="modalback"><div class="modal" role="dialog" aria-label="Confirm approval"><h2>Confirm invoice approval</h2><p id="summary"></p><div class="buttons"><button class="secondary" data-control="cancel-modal" id="cancel">Go back</button><button data-control="confirm-button" id="confirm">Confirm approval</button></div></div></div>
 <script>
-const BOOT=__BOOT_JSON__;document.getElementById('seed').textContent=BOOT.seed;
+const BOOT=__BOOT_JSON__;document.getElementById('seed').textContent=BOOT.seed;document.querySelector('.sub').textContent+=' · episode '+BOOT.episode;
 const el=id=>document.getElementById(id);const rows=BOOT.rows;
 for(const x of BOOT.vendors)el('vendor-filter').insertAdjacentHTML('beforeend',`<option>${x}</option>`);
 for(const x of BOOT.cost_codes)el('cost-code').insertAdjacentHTML('beforeend',`<option>${x}</option>`);

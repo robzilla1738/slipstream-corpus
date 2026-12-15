@@ -37,7 +37,7 @@ label{display:flex;flex-direction:column;font-size:12px;font-weight:650;color:#4
 </div><script>
 const BOOT = __BOOT_JSON__;
 const rows = BOOT.rows;
-document.getElementById('seed').textContent = BOOT.seed;
+document.getElementById('seed').textContent = BOOT.seed;document.querySelector('.sub').textContent += ' · episode '+BOOT.episode;
 for (const x of BOOT.trades) document.getElementById('trade').insertAdjacentHTML('beforeend', `<option>${x}</option>`);
 for (const x of BOOT.statuses) document.getElementById('status').insertAdjacentHTML('beforeend', `<option>${x}</option>`);
 function visibleRows(){const s=selected();return rows.filter(r=>(s.trade==='All'||r.trade===s.trade)&&(s.status==='All'||r.status===s.status)&&(!s.search||(r.title+' '+r.id).toLowerCase().includes(s.search)))}

@@ -92,7 +92,7 @@
       "notes": "94 curated controlled-web operational workflows across construction, facilities, healthcare administration, education, logistics, IT service, finance, property management, manufacturing, utilities, legal, insurance, HR and public-sector operations; synthetic data only.",
       "retrieval_date": "2026-12-15",
       "review_decision": "admit_generated",
-      "revision": "controlled_ops.v4",
+      "revision": "controlled_ops.v5",
       "source_id": "generated:web_ops_fixture",
       "source_split": "generated"
     },

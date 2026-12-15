@@ -18,7 +18,7 @@ FORM_PAGE = r"""<!doctype html>
 </form><div class="small">Fixture seed <span id="seed"></span>; all records are synthetic.</div></div>
 <div class="modal-back" id="modalback"><div class="modal" role="dialog" aria-label="Confirm submission"><h2>Confirm change order</h2><p id="summary"></p><div class="buttons"><button class="secondary" data-control="cancel-modal" id="cancel">Go back</button><button data-control="confirm-button" id="confirm">Confirm submission</button></div></div></div>
 <script>
-const BOOT=__BOOT_JSON__;document.getElementById('seed').textContent=BOOT.seed;
+const BOOT=__BOOT_JSON__;document.getElementById('seed').textContent=BOOT.seed;document.querySelector('.sub').textContent+=' · episode '+BOOT.episode;
 for(const x of BOOT.trades) document.getElementById('co-trade').insertAdjacentHTML('beforeend',`<option>${x}</option>`);
 const el=id=>document.getElementById(id);const back=el('modalback');if(BOOT.initial){for(const [k,v] of Object.entries(BOOT.initial.values||{})){if(el(k))el(k).value=v}if(BOOT.initial.priority){const r=document.querySelector(`input[name=priority][value="${BOOT.initial.priority}"]`);if(r)r.checked=true}}
 function prio(){const x=document.querySelector('input[name=priority]:checked');return x?x.value:''}
