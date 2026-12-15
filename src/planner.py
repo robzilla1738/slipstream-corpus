@@ -123,7 +123,7 @@ def plan_next_jobs(conn):
         ops_workflows = []
     for index, workflow in enumerate(ops_workflows):
         family = "controlled_web_" + workflow
-        if counts.get(family, 0) >= FAMILY_CAPS.get(family, 0):
+        if counts.get(family, 0) >= FAMILY_CAPS.get(family, 12000):
             continue
         episodes = 20
         start_seed = int(ops_seeds.get(workflow, 300000 + index * 100000))

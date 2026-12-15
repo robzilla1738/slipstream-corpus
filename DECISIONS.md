@@ -64,3 +64,7 @@ Per-frame observation JSON sidecars are removed after canonical indexing because
 ## 2026-12-15 — Imported workflow template granularity
 
 GUI-360 coverage indexing now derives template keys from the application and task-number portion of trace identifiers (for example `excel_4_*` becomes `gui360_excel_task4`) rather than treating the entire imported source as one template. This is a coverage-measurement correction, not a claim that imported instances are synthetic templates; leakage grouping remains trace-level and conservative.
+
+## 2026-12-15 — Controlled operations template expansion to thirty families
+
+Twenty additional curated controlled-web operations families are admitted: submittal/RFI/document/drawing control, change estimating, payment review, procurement expediting, delivery coordination, maintenance logging, safety briefing/hazard/permit/incident workflows, punch assignment, commissioning, warranty, workforce, training, depreciation and vendor prequalification. They are domain-distinct templates rather than seed permutations, use varied field composition and single-page or wizard layouts, and are verified by exact server state/payload checks. Representative single-page and multistep wizard workflows passed live end-to-end before autonomous queue integration.
