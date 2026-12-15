@@ -671,7 +671,7 @@ def build_parser():
     sub.add_parser("verify").set_defaults(fn=cmd_verify)
     sub.add_parser("split").set_defaults(fn=cmd_split)
     e = sub.add_parser("export")
-    e.add_argument("--shard-rows", type=int, default=5000)
+    e.add_argument("--shard-rows", type=int, default=1000)
     e.set_defaults(fn=cmd_export)
     ve = sub.add_parser("verify-export")
     ve.add_argument("--root", default=None)
