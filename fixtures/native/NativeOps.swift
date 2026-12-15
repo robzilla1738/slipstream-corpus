@@ -122,7 +122,7 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         if let first = spec.fields.first(where: { $0.type == "text" }) {
             focusedKey = first.key
         }
-        Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
+        Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
             self.refreshFocusedState()
         }
         window.makeKeyAndOrderFront(nil)
