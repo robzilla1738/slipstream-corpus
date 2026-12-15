@@ -375,7 +375,7 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
     if state_dir.exists():
         import shutil; shutil.rmtree(state_dir)
     state_dir.mkdir(parents=True, exist_ok=True)
-    spec = {"title": task["title"], "episode": episode_id, "state_dir": str(state_dir), "submit_label": task["submit_label"], "validate_label": "Validate entries", "fields": task["fields"]}
+    spec = {"title": task["title"] + " — " + episode_id[-8:], "episode": episode_id, "state_dir": str(state_dir), "submit_label": task["submit_label"], "validate_label": "Validate entries", "fields": task["fields"]}
     spec_path = state_dir / "fixture-spec.json"
     write_json_atomic(spec_path, spec)
     started = utc_now(); decisions = []; timings = {"actions": []}; error = None; final_ok = False; proc = None

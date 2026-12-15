@@ -109,8 +109,8 @@ def process_text_image(processor, text, image):
     return processor(text=[text], images=[image], return_tensors="pt")
 
 
-def prepare_example(rec, tokenizer, processor, max_total_tokens=8192):
-    image = load_image(rec)
+def prepare_example(rec, tokenizer, processor, max_total_tokens=8192, image_loader=None):
+    image = image_loader(rec) if image_loader else load_image(rec)
     prefix_messages, assistant = build_messages(rec, hybrid=True)
     prefix_text = tokenizer.apply_chat_template(prefix_messages, tokenize=False, add_generation_prompt=True)
     full_text = tokenizer.apply_chat_template(prefix_messages + [assistant], tokenize=False, add_generation_prompt=False)
@@ -224,11 +224,46 @@ def iter_canonical_decisions(limit=None):
         round_index += 1
 
 
+def iter_export_decisions(root, limit=None):
+    from loader import SlipstreamDataset
+    ds = SlipstreamDataset(root)
+    by_family = {}
+    row_count = 0
+    for rec in ds.iter_decisions("train"):
+        row_count += 1
+        family = rec.get("task", {}).get("family", "unknown")
+        if family not in by_family:
+            by_family[family] = rec
+        if len(by_family) >= (limit or 0) or row_count >= 1000:
+            break
+    records = list(by_family.values())
+    if limit and len(records) < limit:
+        for rec in ds.iter_decisions("train"):
+            if len(records) >= limit:
+                break
+            if all(x.get("decision_id") != rec.get("decision_id") for x in records):
+                records.append(rec)
+    return ds, records[:limit] if limit else records
+
+
 def run_cpu_preprocessing_check(sample_count=6, batch_size=2):
     started = time.time()
     pin = pin_metadata()
     tokenizer, processor = load_processors()
-    records = list(iter_canonical_decisions(limit=sample_count))
+    export_root = PROJECT_ROOT / "data" / "exports" / "current"
+    image_loader = None
+    input_source = "canonical_episodes"
+    if (export_root / "manifest.json").exists() and (export_root / "media_manifest.jsonl").exists():
+        try:
+            export_ds, records = iter_export_decisions(export_root, limit=sample_count)
+            image_loader = export_ds.load_image
+            input_source = "portable_export"
+        except Exception:
+            records = []
+    else:
+        records = []
+    if not records:
+        records = list(iter_canonical_decisions(limit=sample_count))
     if not records:
         raise RuntimeError("no export-eligible canonical decisions available")
     rss_before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
@@ -236,7 +271,7 @@ def run_cpu_preprocessing_check(sample_count=6, batch_size=2):
     errors = []
     for rec in records:
         try:
-            ex = prepare_example(rec, tokenizer, processor)
+            ex = prepare_example(rec, tokenizer, processor, image_loader=image_loader)
             prepared.append(ex)
         except Exception as exc:
             errors.append({"decision_id": rec.get("decision_id"), "error": str(exc)})
@@ -267,6 +302,7 @@ def run_cpu_preprocessing_check(sample_count=6, batch_size=2):
         "revision": MODEL_REVISION,
         "cpu_preprocessing_verified": all(checks.values()),
         "sample_count": len(prepared),
+        "input_source": input_source,
         "batch_size_tested": min(batch_size, len(flattened)),
         "elapsed_seconds": round(time.time() - started, 3),
         "token_lengths": {"min": lengths[0], "max": lengths[-1], "median": lengths[len(lengths)//2]},

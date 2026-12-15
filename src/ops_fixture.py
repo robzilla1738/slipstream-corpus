@@ -9,7 +9,7 @@ OPS_PAGE = r"""<!doctype html>
 <div id="tablewrap"></div>
 <div id="formroot"></div>
 <div class="msg" id="message" aria-live="polite"></div>
-<div class="small">Synthetic operations fixture; no owner or customer data.</div></div>
+<div class="small">Synthetic operations fixture seed __SEED__ episode __EPISODE__; no owner or customer data.</div></div>
 <div class="modal-back" id="modalback"><div class="modal" role="dialog" aria-label="Confirm submission"><h2 id="modal-title">Confirm submission</h2><p id="summary"></p><div class="buttons"><button class="secondary" data-control="cancel-modal" id="cancel">Go back</button><button data-control="confirm-button" id="confirm">Confirm submission</button></div></div></div>
 <script>
 const BOOT=__BOOT_JSON__;const spec=BOOT.spec;const el=id=>document.getElementById(id);el('title').textContent=spec.title;el('subtitle').textContent=spec.subtitle;el('modal-title').textContent=spec.modal_title||'Confirm submission';

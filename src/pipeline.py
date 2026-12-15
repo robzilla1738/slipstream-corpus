@@ -740,9 +740,17 @@ def export_splits(out_root=None, shard_rows=5000):
     migrate(conn)
     scan = scan_and_index(conn)
     out_root = Path(out_root or DATA_ROOT / "exports" / "current")
+    final_out_root = out_root
     shard_count = conn.execute("SELECT COUNT(*) n FROM export_shards").fetchone()["n"]
+    staging_rebuild = False
     if shard_count == 0 and out_root.exists():
-        shutil.rmtree(out_root)
+        for stale in out_root.parent.glob(out_root.name + ".rebuild-*"):
+            if stale.is_dir():
+                shutil.rmtree(stale)
+        out_root = out_root.parent / (out_root.name + ".rebuild-" + stable_hash({"time": utc_now()})[:10])
+        staging_rebuild = True
+    elif shard_count == 0:
+        staging_rebuild = False
     out_root.mkdir(parents=True, exist_ok=True)
     new_index_rows = [dict(r) for r in conn.execute(
         """SELECT d.* FROM decisions_index d LEFT JOIN exported_decisions e ON e.decision_id=d.decision_id
@@ -845,7 +853,17 @@ def export_splits(out_root=None, shard_rows=5000):
             shards.append(rec)
         manifest["splits"][split] = {"rows": row_counts[split], "shards": shards}
     write_json_atomic(out_root / "manifest.json", manifest)
-    return {"out_root": str(out_root.relative_to(PROJECT_ROOT)), "manifest": manifest, "new_rows": len(new_index_rows), "incremental": True}
+    if staging_rebuild:
+        backup = final_out_root.parent / (final_out_root.name + ".previous")
+        if backup.exists():
+            shutil.rmtree(backup)
+        if final_out_root.exists():
+            os.replace(final_out_root, backup)
+        os.replace(out_root, final_out_root)
+        if backup.exists():
+            shutil.rmtree(backup)
+        out_root = final_out_root
+    return {"out_root": str(out_root.relative_to(PROJECT_ROOT)), "manifest": manifest, "new_rows": len(new_index_rows), "incremental": True, "staging_rebuild": staging_rebuild}
 
 
 def audit_corpus():
@@ -981,6 +999,8 @@ def release_acceptance():
     export_verify_report = read_json(REPORTS_ROOT / "export-verify.json", {}) or {}
     cpu_ok = preprocessing_report.get("cpu_preprocessing_verified") is True
     export_ok = export_verify_report.get("pass") is True and export_verify_report.get("full_image_scan") is True
+    robustness_ok = (export_verify_report.get("robustness") or {}).get("pass") is True
+    portable_preprocess_ok = preprocessing_report.get("input_source") == "portable_export"
     eval_count = 0
     eval_manifest = DATA_ROOT / "exports" / "evaluation" / "manifest.json"
     if eval_manifest.exists():
@@ -989,6 +1009,9 @@ def release_acceptance():
     gates["eval_pack_4000"] = eval_count >= EVAL_TARGET
     gates["cpu_preprocessing_verified"] = cpu_ok
     gates["export_loader_verified"] = export_ok
+    gates["export_portability_corruption_verified"] = robustness_ok
+    gates["qwen_portable_export_preprocessing"] = portable_preprocess_ok
+    gates["restart_recovery_documented"] = all((PROJECT_ROOT / name).exists() for name in ("MISSION.md", "DECISIONS.md", "RESUME.md"))
     out_root = PROJECT_ROOT / export_info["out_root"]
     release_docs = write_release_documents(out_root, audit, export_info)
     required_docs = [release_docs.get("dataset_card", {}).get("sha256"), release_docs.get("attribution", {}).get("sha256"), release_docs.get("source_decisions", {}).get("sha256"), release_docs.get("sha256sums", {}).get("sha256")]
@@ -1004,6 +1027,8 @@ def release_acceptance():
         "grade_a_ratio": audit["grade_a_ratio"],
         "eval_cases": eval_count,
         "export": export_info["out_root"],
+        "preprocessing_input_source": preprocessing_report.get("input_source"),
+        "export_robustness": export_verify_report.get("robustness"),
         "release_manifest": str((out_root / "release-manifest.json").relative_to(PROJECT_ROOT)),
     }
     write_json_atomic(REPORTS_ROOT / "release-acceptance.json", release)

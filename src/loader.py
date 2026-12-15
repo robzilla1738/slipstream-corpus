@@ -64,6 +64,43 @@ class SlipstreamDataset:
         return Image.open(path).convert("RGB")
 
 
+def robustness_selftest(root):
+    """Exercise portable media loading and deliberate corruption detection.
+
+    The temporary copy contains only export metadata and one mapped image. That is
+    enough to prove references are portable and that load_image rejects a changed
+    payload by checksum without duplicating the complete corpus.
+    """
+    import shutil
+    import tempfile
+    root = Path(root)
+    source = SlipstreamDataset(root)
+    rec = next(source.iter_decisions("train"))
+    original_media = source.image_path(rec)
+    with tempfile.TemporaryDirectory(prefix="slipstream-robustness-") as tmp:
+        tmp = Path(tmp)
+        for name in ("manifest.json", "media_manifest.json", "media_manifest.jsonl"):
+            path = root / name
+            if path.exists():
+                shutil.copy2(path, tmp / name)
+        rel = source.media[rec["input"]["observation"]["image"]]["file"]
+        target = tmp / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(original_media, target)
+        portable = SlipstreamDataset(tmp)
+        img = portable.load_image(rec)
+        portable_ok = img.size[0] > 0 and img.size[1] > 0
+        payload = bytearray(target.read_bytes())
+        payload[-1] ^= 1
+        target.write_bytes(bytes(payload))
+        try:
+            portable.load_image(rec)
+            corruption_detected = False
+        except ValueError:
+            corruption_detected = True
+    return {"portable_subset_loads": bool(portable_ok), "corruption_detected": bool(corruption_detected), "pass": bool(portable_ok and corruption_detected), "sample_decision": rec.get("decision_id")}
+
+
 def verify_export(root, full=True):
     root = Path(root)
     result = {"root": str(root), "errors": [], "checks": {}, "rows": {}, "full_image_scan": bool(full), "images_checked": 0}
@@ -108,5 +145,12 @@ def verify_export(root, full=True):
     result["checks"]["row_counts"] = not any(str(x).startswith("row_count:") for x in result["errors"])
     result["checks"]["images"] = not any(str(x).startswith("image:") for x in result["errors"])
     result["checks"]["portable_media_refs"] = all(not str(v.get("file", "")).startswith("/") and ".." not in Path(str(v.get("file", ""))).parts for v in ds.media.values())
+    if full and not result["errors"]:
+        try:
+            result["robustness"] = robustness_selftest(root)
+            result["checks"]["portability_corruption_selftest"] = result["robustness"]["pass"]
+        except Exception as exc:
+            result["errors"].append(f"robustness:{exc}")
+            result["checks"]["portability_corruption_selftest"] = False
     result["pass"] = not result["errors"] and all(result["checks"].values())
     return result

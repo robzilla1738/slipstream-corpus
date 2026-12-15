@@ -143,26 +143,61 @@ def convert_image(image_bytes):
     return compressed, blob
 
 
-def import_webchain_shard(part="part_00", shard="webchain_seed_demo_sft-00000.parquet", max_windows=20, max_decisions=100, start_window=None):
+def seed_sft_files():
+    index_path = hf_download("data/seed_sft/dataset_index.json")
+    data = json.loads(Path(index_path).read_text())
+    files = data.get("files", []) if isinstance(data, dict) else data
+    return sorted("data/seed_sft/" + f["path"] for f in files if "/sft/" in f.get("path", ""))
+
+
+def split_sft_path(rel):
+    parts = rel.split("/")
+    return parts[3], parts[5]
+
+
+def iter_window_rows(pf, start_window):
+    row_offset = 0
+    columns = ["uid", "images", "inputs"]
+    for group_index in range(pf.metadata.num_row_groups):
+        group_rows = pf.metadata.row_group(group_index).num_rows
+        if row_offset + group_rows <= start_window:
+            row_offset += group_rows
+            continue
+        rows = pf.read_row_group(group_index, columns=columns).to_pylist()
+        for local_index, row in enumerate(rows):
+            ordinal = row_offset + local_index
+            if ordinal >= start_window:
+                yield ordinal, row
+        row_offset += group_rows
+
+
+def import_webchain_shard(part=None, shard=None, max_windows=20, max_decisions=100, start_window=None):
     receipt = ensure_receipt()
+    files = seed_sft_files()
+    cursor_path = PROJECT_ROOT / "state" / "webchain_cursor.json"
+    from util import read_json
+    cursor = read_json(cursor_path, {})
+    part = part or cursor.get("part") or "part_00"
+    shard = shard or cursor.get("shard") or "webchain_seed_demo_sft-00000.parquet"
     sft_rel = f"data/seed_sft/parts/{part}/sft/{shard}"
+    try:
+        file_index = files.index(sft_rel)
+    except ValueError:
+        file_index = 0
+        sft_rel = files[0]
+        part, shard = split_sft_path(sft_rel)
     sft_path = hf_download(sft_rel)
     by_trace, traces, windows = load_metadata()
     pf = pq.ParquetFile(sft_path)
     funnel = Counter()
     episode_results = []
     decisions_written = 0
-    cursor_path = PROJECT_ROOT / "state" / "webchain_cursor.json"
     if start_window is None:
-        from util import read_json
-        start_window = int(read_json(cursor_path, {}).get("next_window", 0))
+        start_window = int(cursor.get("next_window", 0)) if cursor.get("part") == part and cursor.get("shard") == shard else 0
     row_cursor = start_window
-    for ordinal, batch in enumerate(pf.iter_batches(batch_size=1, columns=["uid", "images", "inputs"])):
-        if ordinal < start_window:
-            continue
+    for ordinal, row in iter_window_rows(pf, start_window):
         if len(episode_results) >= max_windows or decisions_written >= max_decisions:
             break
-        row = batch.to_pylist()[0]
         row_cursor = ordinal + 1
         window_uid = row["uid"]
         trace_uid, wsuffix = window_uid.rsplit("::w", 1)
@@ -306,11 +341,17 @@ def import_webchain_shard(part="part_00", shard="webchain_seed_demo_sft-00000.pa
             decisions_written += len(decisions)
             funnel["decisions_written"] += len(decisions)
             funnel["episodes_written"] += 1
-    write_json_atomic(cursor_path, {"schema_version": "slipstream.webchain_cursor.v1", "part": part, "shard": shard, "next_window": row_cursor, "updated_at": utc_now()})
+    next_part, next_shard, next_window = part, shard, row_cursor
+    if row_cursor >= pf.metadata.num_rows and file_index + 1 < len(files):
+        next_part, next_shard = split_sft_path(files[file_index + 1])
+        next_window = 0
+    write_json_atomic(cursor_path, {"schema_version": "slipstream.webchain_cursor.v1", "part": next_part, "shard": next_shard, "next_window": next_window, "updated_at": utc_now()})
     result = {
         "ok": decisions_written > 0,
         "start_window": start_window,
-        "next_window": row_cursor,
+        "next_window": next_window,
+        "next_part": next_part,
+        "next_shard": next_shard,
         "dataset": DATASET,
         "revision": REVISION,
         "part": part,
