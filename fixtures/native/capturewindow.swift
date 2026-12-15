@@ -23,7 +23,7 @@ if width <= 0 || height <= 0, let screen = NSScreen.main {
 let rect = CGRect(x: x, y: y, width: width, height: height)
 
 func writeImage(_ image: CGImage) -> Int32 {
-    if let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+    if let data = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.92]) {
         do {
             try data.write(to: URL(fileURLWithPath: output))
             return 0
@@ -76,6 +76,11 @@ if let owner = ownerName {
     config.showsCursor = false
     config.ignoreShadows = true
     config.ignoreClipping = true
+    // Capture at logical resolution rather than retina: frames are stored at
+    // most 768px wide, so retina capture quadruples encode/decode cost for
+    // no training benefit.
+    config.width = max(Int(rect.width.rounded()), 1)
+    config.height = max(Int(rect.height.rounded()), 1)
     SCScreenshotManager.captureScreenshot(rect: rect, configuration: config) { captureOutput, error in
         if error == nil, let image = captureOutput?.sdrImage {
             resultCode = writeImage(image)
