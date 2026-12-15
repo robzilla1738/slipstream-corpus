@@ -380,6 +380,14 @@ def parallel_map_rows(kind, rows, shard_name, max_steps=None, workers=3):
         return pool.map(_grounding_worker, items, chunksize=4)
 
 
+def parquet_row_chunks(path, batch_size):
+    pf = pq.ParquetFile(path)
+    for batch in pf.iter_batches(batch_size=batch_size):
+        rows = batch.to_pylist()
+        if rows:
+            yield rows
+
+
 def import_gui360_shard(start_shard=None, shard_count=1, max_trajectories=None, workers=3):
     receipt = ensure_receipt()
     cursor_path = PROJECT_ROOT / "state" / "gui360_cursor.json"
@@ -393,26 +401,31 @@ def import_gui360_shard(start_shard=None, shard_count=1, max_trajectories=None, 
     for shard_index in range(start_shard, min(SHARD_COUNT, start_shard + shard_count)):
         shard_name = f"desktop/use/train/use/shard-{shard_index:05d}-of-00363.parquet"
         path = hf_download(shard_name)
-        rows = pq.read_table(path).to_pylist()
+        trajectories_seen_this_shard = 0
+        for rows in parquet_row_chunks(path, batch_size=4):
+            if max_trajectories:
+                remaining = max_trajectories - trajectories_seen_this_shard
+                if remaining <= 0:
+                    break
+                rows = rows[:remaining]
+            trajectories_seen_this_shard += len(rows)
+            converted_rows = parallel_map_rows("trajectory", rows, shard_name, workers=workers)
+            for row_index, (converted, error) in enumerate(converted_rows):
+                funnel["trajectories_seen"] += 1
+                if error:
+                    funnel[error["reason"].split(":", 1)[0]] += 1
+                    quarantine(error["reason"], error)
+                    continue
+                episode_dir = DATA_ROOT / "episodes" / "public_desktop_gui360" / converted["episode_id"]
+                episode_dir.mkdir(parents=True, exist_ok=True)
+                payload = "".join(json.dumps(x, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n" for x in converted["decisions"]).encode("utf-8")
+                write_bytes_atomic(episode_dir / "decisions.jsonl", payload)
+                write_json_atomic(episode_dir / "episode.json", converted["summary"])
+                episodes_written.append({"episode_id": converted["episode_id"], "decisions": len(converted["decisions"])})
+                decisions_written += len(converted["decisions"])
+                funnel["decisions_written"] += len(converted["decisions"])
+                funnel["episodes_written"] += 1
         evict_hf_file(path)
-        if max_trajectories:
-            rows = rows[:max_trajectories]
-        converted_rows = parallel_map_rows("trajectory", rows, shard_name, workers=workers)
-        for row_index, (converted, error) in enumerate(converted_rows):
-            funnel["trajectories_seen"] += 1
-            if error:
-                funnel[error["reason"].split(":", 1)[0]] += 1
-                quarantine(error["reason"], error)
-                continue
-            episode_dir = DATA_ROOT / "episodes" / "public_desktop_gui360" / converted["episode_id"]
-            episode_dir.mkdir(parents=True, exist_ok=True)
-            payload = "".join(json.dumps(x, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n" for x in converted["decisions"]).encode("utf-8")
-            write_bytes_atomic(episode_dir / "decisions.jsonl", payload)
-            write_json_atomic(episode_dir / "episode.json", converted["summary"])
-            episodes_written.append({"episode_id": converted["episode_id"], "decisions": len(converted["decisions"])})
-            decisions_written += len(converted["decisions"])
-            funnel["decisions_written"] += len(converted["decisions"])
-            funnel["episodes_written"] += 1
         shards_done += 1
         next_shard = shard_index + 1
     write_json_atomic(cursor_path, {"schema_version": "slipstream.gui360_cursor.v1", "next_shard": next_shard, "updated_at": utc_now()})
@@ -430,6 +443,7 @@ def import_gui360_shard(start_shard=None, shard_count=1, max_trajectories=None, 
     }
     write_json_atomic(DATA_ROOT / "source" / "gui360" / f"import-{start_shard:05d}-{next_shard-1:05d}.json", result)
     return result
+
 
 GROUNDING_SHARD_COUNT = 355
 
@@ -591,27 +605,32 @@ def import_gui360_grounding_shard(start_shard=None, shard_count=1, max_rows=None
     for shard_index in range(start_shard, min(GROUNDING_SHARD_COUNT, start_shard + shard_count)):
         shard_name = f"desktop/grounding.point/train/point/shard-{shard_index:05d}-of-00355.parquet"
         path = hf_download(shard_name)
-        rows = pq.read_table(path).to_pylist()
+        rows_seen_this_shard = 0
+        for raw_rows in parquet_row_chunks(path, batch_size=24):
+            if max_rows:
+                remaining = max_rows - rows_seen_this_shard
+                if remaining <= 0:
+                    break
+                raw_rows = raw_rows[:remaining]
+            rows_seen_this_shard += len(raw_rows)
+            rows = unfold_grounding_rows(raw_rows)
+            converted_rows = parallel_map_rows("grounding", rows, shard_name, workers=workers)
+            for row_index, (converted, error) in enumerate(converted_rows):
+                funnel["rows_seen"] += 1
+                if error:
+                    funnel[error["reason"].split(":", 1)[0]] += 1
+                    quarantine(error["reason"], error)
+                    continue
+                episode_dir = DATA_ROOT / "episodes" / "public_desktop_gui360_grounding" / converted["episode_id"]
+                episode_dir.mkdir(parents=True, exist_ok=True)
+                payload = (json.dumps(converted["decisions"][0], sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+                write_bytes_atomic(episode_dir / "decisions.jsonl", payload)
+                write_json_atomic(episode_dir / "episode.json", converted["summary"])
+                episodes_written.append({"episode_id": converted["episode_id"], "decisions": 1})
+                decisions_written += 1
+                funnel["decisions_written"] += 1
+                funnel["episodes_written"] += 1
         evict_hf_file(path)
-        if max_rows:
-            rows = rows[:max_rows]
-        rows = unfold_grounding_rows(rows)
-        converted_rows = parallel_map_rows("grounding", rows, shard_name, workers=workers)
-        for row_index, (converted, error) in enumerate(converted_rows):
-            funnel["rows_seen"] += 1
-            if error:
-                funnel[error["reason"].split(":", 1)[0]] += 1
-                quarantine(error["reason"], error)
-                continue
-            episode_dir = DATA_ROOT / "episodes" / "public_desktop_gui360_grounding" / converted["episode_id"]
-            episode_dir.mkdir(parents=True, exist_ok=True)
-            payload = (json.dumps(converted["decisions"][0], sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
-            write_bytes_atomic(episode_dir / "decisions.jsonl", payload)
-            write_json_atomic(episode_dir / "episode.json", converted["summary"])
-            episodes_written.append({"episode_id": converted["episode_id"], "decisions": 1})
-            decisions_written += 1
-            funnel["decisions_written"] += 1
-            funnel["episodes_written"] += 1
         shards_done += 1
         next_shard = shard_index + 1
     write_json_atomic(cursor_path, {"schema_version": "slipstream.gui360_grounding_cursor.v1", "next_shard": next_shard, "updated_at": utc_now()})
