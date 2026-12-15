@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/robzilla1738/slipstream-corpus/schemas/decision-v1.json",
+  "title": "Slipstream decision v1",
+  "type": "object",
+  "required": ["schema_version", "decision_id", "episode_id", "step", "input", "target", "provenance", "task", "audit_only", "dedup"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": "slipstream.decision.v1"},
+    "decision_id": {"type": "string", "minLength": 1},
+    "episode_id": {"type": "string", "minLength": 1},
+    "step": {"type": "integer", "minimum": 1},
+    "input": {
+      "type": "object",
+      "required": ["goal", "recent", "observation"],
+      "properties": {
+        "goal": {"type": "string"},
+        "recent": {"type": "array"},
+        "observation": {
+          "type": "object",
+          "required": ["frame_id", "image", "image_sha256", "size_px", "coordinate_space", "controls"],
+          "properties": {
+            "frame_id": {"type": "string"},
+            "image": {"type": "string"},
+            "image_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "size_px": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer"}},
+            "pixel_density": {"type": "number"},
+            "coordinate_space": {"type": "object"},
+            "controls": {"type": "array"},
+            "capture_monotonic_ms": {"type": "integer"}
+          }
+        }
+      }
+    },
+    "target": {"type": "object", "minProperties": 1},
+    "provenance": {"type": "object", "required": ["source_id", "primary_origin", "actor", "permission"]},
+    "task": {"type": "object", "required": ["family", "leakage_group", "split_group"]},
+    "audit_only": {"type": "object", "required": ["check", "step_verified", "grade"]},
+    "dedup": {"type": "object", "required": ["key"], "properties": {"key": {"type": "string", "minLength": 16}}}
+  }
+}

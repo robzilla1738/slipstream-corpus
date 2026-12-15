@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+state/
+logs/
+data/blobs/
+data/episodes/
+data/quarantine/
+data/splits/
+data/exports/
+data/source/
+reports/
+.DS_Store

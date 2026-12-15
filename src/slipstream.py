@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import traceback
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from ledger import (
+    acquire_coordinator,
+    complete_job,
+    connect,
+    enqueue,
+    fail_job,
+    heartbeat,
+    job_status_counts,
+    lease_next,
+    log_event,
+    release_coordinator,
+    renew_coordinator,
+)
+from pipeline import audit_corpus, decision_index_counts, export_splits, release_acceptance, scan_and_index, split_for_group
+from util import LOGS_ROOT, PROJECT_ROOT, REPORTS_ROOT, host_worker_id, png_stats, read_json, sha256_file, stable_hash, utc_now, write_json_atomic
+
+STOP_FILE = PROJECT_ROOT / "state" / "STOP"
+SUPERVISOR_PID = PROJECT_ROOT / "state" / "supervisor.pid"
+
+
+def print_json(obj):
+    print(json.dumps(obj, indent=2, sort_keys=True))
+
+
+def cmd_doctor(args):
+    checks = {}
+    for d in ("data/blobs", "data/episodes", "state", "reports", "logs"):
+        p = PROJECT_ROOT / d
+        p.mkdir(parents=True, exist_ok=True)
+        checks[d] = {"exists": p.exists(), "writable": os.access(p, os.W_OK)}
+    conn = connect()
+    conn.execute("SELECT 1")
+    checks["sqlite"] = {"ok": True, "path": "state/ledger.sqlite3"}
+    chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    checks["chrome"] = {"exists": Path(chrome).exists(), "path": chrome}
+    checks["screencapture"] = {"exists": Path("/usr/sbin/screencapture").exists()}
+    cap = PROJECT_ROOT / "state" / "capture-test" / "doctor.png"
+    cap.parent.mkdir(parents=True, exist_ok=True)
+    rc = subprocess.run(["/usr/sbin/screencapture", "-x", str(cap)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    checks["screen_capture"] = {"exit": rc.returncode, "exists": cap.exists(), **(png_stats(cap) if cap.exists() else {})}
+    try:
+        import playwright
+        checks["playwright"] = {"installed": True}
+    except Exception as exc:
+        checks["playwright"] = {"installed": False, "error": str(exc)}
+    ok = all(v.get("ok", True) is not False for v in checks.values()) and checks["screen_capture"].get("exit") == 0 and not checks["screen_capture"].get("blank", False)
+    result = {"ok": ok, "project_root": str(PROJECT_ROOT), "checks": checks, "time": utc_now()}
+    write_json_atomic(REPORTS_ROOT / "doctor.json", result)
+    print_json(result)
+    return 0 if ok else 1
+
+
+def cmd_status(args):
+    conn = connect()
+    running = []
+    for row in conn.execute("SELECT job_key,job_type,status,priority,attempt,error,updated_at FROM jobs ORDER BY updated_at DESC LIMIT 12"):
+        running.append(dict(row))
+    result = {
+        "state": machine_state(),
+        "jobs": job_status_counts(conn),
+        "corpus": decision_index_counts(conn),
+        "recent_jobs": running,
+        "supervisor": supervisor_info(),
+        "time": utc_now(),
+    }
+    print_json(result)
+    return 0
+
+
+def machine_state():
+    if STOP_FILE.exists():
+        return "PAUSED_BY_OWNER"
+    acceptance = read_json(REPORTS_ROOT / "release-acceptance.json", {}) or {}
+    if acceptance.get("complete"):
+        return "COMPLETE"
+    return "RUNNING"
+
+
+def supervisor_info():
+    if not SUPERVISOR_PID.exists():
+        return {"running": False}
+    try:
+        pid = int(SUPERVISOR_PID.read_text().strip())
+        os.kill(pid, 0)
+        return {"running": True, "pid": pid}
+    except Exception:
+        return {"running": False, "stale_pid_file": True}
+
+
+def execute_job(conn, row):
+    job_type = row["job_type"]
+    config = json.loads(row["config_json"])
+    key = row["job_key"]
+    if job_type == "collect_web":
+        from webcollect import collect_web_batch
+        result = collect_web_batch(episodes=int(config.get("episodes", 25)), start_seed=int(config.get("start_seed", 1000)), headless=bool(config.get("headless", True)))
+        if result["accepted_decisions"] <= 0:
+            raise RuntimeError(f"collection produced no accepted decisions: {result}")
+        return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
+    if job_type == "verify_scan":
+        result = scan_and_index(conn)
+        return result, {"valid": result["stats"].get("valid", 0), "invalid": result["stats"].get("invalid", 0)}, {"error_count": result["error_count"]}
+    if job_type == "export":
+        result = export_splits()
+        return result, {"splits": {k: v["rows"] for k, v in result["manifest"]["splits"].items()}}, {}
+    if job_type == "audit":
+        result = audit_corpus()
+        return result, {"decisions": result["counts"]["decisions"]}, {"gates": result["gates"]}
+    if job_type == "release_check":
+        result = release_acceptance()
+        return result, {"complete": result["complete"]}, {"failed_gates": result["failed_gates"]}
+    if job_type == "qwen_cpu_check":
+        from qwen_preprocess import run_cpu_preprocessing_check
+        result = run_cpu_preprocessing_check(sample_count=int(config.get("sample_count", 6)), batch_size=int(config.get("batch_size", 2)))
+        if not result.get("cpu_preprocessing_verified"):
+            raise RuntimeError(f"CPU preprocessing check failed: {result.get('checks')}")
+        return result, {"sample_count": result["sample_count"]}, {"cpu_preprocessing_verified": result["cpu_preprocessing_verified"]}
+    if job_type == "recovery_probe":
+        marker = PROJECT_ROOT / "state" / "recovery-probe.json"
+        attempt_file = PROJECT_ROOT / "state" / "recovery-probe-attempted"
+        clean = {"job_key": key, "payload": stable_hash({"kind": "recovery_probe", "key": key}), "finished_at": utc_now()}
+        if not attempt_file.exists():
+            attempt_file.write_text("1")
+            write_json_atomic(marker, {"partial": True, "job_key": key})
+            raise RuntimeError("intentional recovery probe interruption")
+        write_json_atomic(marker, clean)
+        reread = read_json(marker, {})
+        ok = reread == clean
+        return {"ok": ok, "clean": clean, "resumed": reread}, {"ok": int(ok)}, {}
+    if job_type == "collect_native_textedit":
+        from native_textedit import collect_textedit_episode
+        result = collect_textedit_episode(seed=int(config.get("seed", 7000)), episode_id=config.get("episode_id"))
+        if not result.get("ok"):
+            raise RuntimeError(f"native collection failed: {result}")
+        return result, {"accepted_decisions": result.get("decisions", 0)}, {}
+    raise RuntimeError(f"unknown job type {job_type}")
+
+
+def run_leased_job(row):
+    conn = connect()
+    key = row["job_key"]
+    worker = row["worker"] or host_worker_id()
+    try:
+        conn.execute("UPDATE jobs SET status='running',updated_at=? WHERE job_key=?", (utc_now(), key))
+        log_event(conn, "job_started", {"config": json.loads(row["config_json"])}, key)
+        result, counts, quality = execute_job(conn, row)
+        complete_job(conn, key, output_hash=stable_hash(result), counts=counts, quality=quality)
+        return True
+    except Exception as exc:
+        fail_job(conn, key, "".join(traceback.format_exception_only(type(exc), exc)).strip(), retry=True)
+        return False
+
+
+def cmd_supervise(args):
+    conn = connect()
+    if not acquire_coordinator(conn, lease_seconds=max(90, args.interval * 4)):
+        print_json({"ok": False, "error": "another coordinator holds the lease"})
+        return 2
+    SUPERVISOR_PID.write_text(str(os.getpid()))
+    STOP_FILE.unlink(missing_ok=True)
+    log_event(conn, "supervisor_started", {"pid": os.getpid(), "interval": args.interval})
+    processed = 0
+    try:
+        while not STOP_FILE.exists():
+            renew_coordinator(conn, lease_seconds=max(90, args.interval * 4), state=machine_state())
+            row = lease_next(conn, lease_seconds=max(300, args.interval * 20))
+            if row:
+                run_leased_job(row)
+                processed += 1
+                if args.once:
+                    break
+            else:
+                if args.once:
+                    break
+                time.sleep(args.interval)
+            if args.max_jobs and processed >= args.max_jobs:
+                break
+    finally:
+        release_coordinator(conn)
+        try:
+            SUPERVISOR_PID.unlink()
+        except FileNotFoundError:
+            pass
+        log_event(conn, "supervisor_stopped", {"pid": os.getpid(), "processed": processed})
+    print_json({"ok": True, "processed": processed})
+    return 0
+
+
+def cmd_start_supervisor(args):
+    info = supervisor_info()
+    if info.get("running"):
+        print_json({"ok": True, "already_running": True, **info})
+        return 0
+    LOGS_ROOT.mkdir(exist_ok=True)
+    log = open(LOGS_ROOT / "supervisor.log", "ab", buffering=0)
+    cmd = [sys.executable, str(Path(__file__).resolve()), "supervise", "--interval", str(args.interval)]
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parent)
+    proc = subprocess.Popen(cmd, cwd=str(PROJECT_ROOT), stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+    time.sleep(0.5)
+    print_json({"ok": proc.poll() is None, "pid": proc.pid, "log": "logs/supervisor.log"})
+    return 0 if proc.poll() is None else 1
+
+
+def cmd_stop(args):
+    STOP_FILE.write_text(utc_now() + "\n")
+    print_json({"ok": True, "stop_file": "state/STOP"})
+    return 0
+
+
+def cmd_resume(args):
+    conn = connect()
+    # Reconcile disk first, then ensure the smoke dependency chain exists exactly once.
+    scan = scan_and_index(conn)
+    log_event(conn, "resume_started", {"scan": scan["stats"]})
+    jobs = []
+    if args.smoke:
+        collect = enqueue(conn, "collect_web", {"episodes": args.episodes, "start_seed": args.start_seed, "headless": True}, priority=10)
+        verify = enqueue(conn, "verify_scan", {"after": collect}, priority=20, depends_on=[collect])
+        export = enqueue(conn, "export", {"after": verify}, priority=30, depends_on=[verify])
+        audit = enqueue(conn, "audit", {"after": export}, priority=40, depends_on=[export])
+        release = enqueue(conn, "release_check", {"after": audit}, priority=50, depends_on=[audit])
+        jobs = [collect, verify, export, audit, release]
+    result = {"ok": True, "scan": scan["stats"], "ensured_jobs": jobs, "job_counts": job_status_counts(conn)}
+    print_json(result)
+    return 0
+
+
+def cmd_collect(args):
+    if args.family == "web":
+        from webcollect import collect_web_batch
+        result = collect_web_batch(episodes=args.episodes, start_seed=args.start_seed, headless=not args.headed)
+    elif args.family == "native-textedit":
+        from native_textedit import collect_textedit_episode
+        result = collect_textedit_episode(seed=args.start_seed)
+    else:
+        raise SystemExit(f"unknown family {args.family}")
+    print_json(result)
+    return 0 if (result.get("accepted_decisions") or result.get("ok")) else 1
+
+
+def cmd_verify(args):
+    result = scan_and_index()
+    print_json(result)
+    return 0 if result["error_count"] == 0 else 1
+
+
+def cmd_split(args):
+    conn = connect()
+    scan_and_index(conn)
+    rows = conn.execute("SELECT split,COUNT(*) n FROM decisions_index GROUP BY split").fetchall()
+    result = {"policy": "grouped-v1", "splits": {r["split"]: r["n"] for r in rows}}
+    write_json_atomic(REPORTS_ROOT / "splits.json", result)
+    print_json(result)
+    return 0
+
+
+def cmd_export(args):
+    result = export_splits(shard_rows=args.shard_rows)
+    print_json({"out_root": result["out_root"], "splits": {k: v["rows"] for k, v in result["manifest"]["splits"].items()}})
+    return 0
+
+
+def cmd_audit(args):
+    result = audit_corpus()
+    print_json(result)
+    return 0 if result["scan_error_count"] == 0 else 1
+
+
+def cmd_release(args):
+    result = release_acceptance()
+    print_json(result)
+    return 0 if result["complete"] else 1
+
+
+def cmd_preprocess_check(args):
+    from qwen_preprocess import run_cpu_preprocessing_check
+    result = run_cpu_preprocessing_check(sample_count=args.sample_count, batch_size=args.batch_size)
+    print_json(result)
+    return 0 if result["cpu_preprocessing_verified"] else 1
+
+
+def cmd_enqueue(args):
+    conn = connect()
+    config = json.loads(args.config or "{}")
+    key = enqueue(conn, args.job_type, config, priority=args.priority)
+    print_json({"job_key": key, "job_type": args.job_type})
+    return 0
+
+
+def cmd_smoke(args):
+    conn = connect()
+    probe = enqueue(conn, "recovery_probe", {"probe": "smoke"}, priority=1)
+    collect = enqueue(conn, "collect_web", {"episodes": 2, "start_seed": 2000, "headless": True}, priority=10, depends_on=[probe])
+    verify = enqueue(conn, "verify_scan", {"after": collect}, priority=20, depends_on=[collect])
+    export = enqueue(conn, "export", {"after": verify}, priority=30, depends_on=[verify])
+    audit = enqueue(conn, "audit", {"after": export}, priority=40, depends_on=[export])
+    print_json({"queued": [probe, collect, verify, export, audit]})
+    return 0
+
+
+def cmd_ingest(args):
+    # Source discovery is represented explicitly; no public rows are admitted until licensing and alignment adapters pass.
+    registry_path = PROJECT_ROOT / "config" / "source_registry.json"
+    registry = read_json(registry_path, {"sources": []})
+    result = {"ok": True, "admitted": 0, "registry": str(registry_path.relative_to(PROJECT_ROOT)), "sources": len(registry.get("sources", [])), "note": "public import adapters are pending license/provenance adapters"}
+    print_json(result)
+    return 0
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="slipstream", description="Slipstream corpus collection and release CLI")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("doctor").set_defaults(fn=cmd_doctor)
+    sub.add_parser("status").set_defaults(fn=cmd_status)
+    r = sub.add_parser("resume")
+    r.add_argument("--smoke", action="store_true")
+    r.add_argument("--episodes", type=int, default=25)
+    r.add_argument("--start-seed", type=int, default=1000)
+    r.set_defaults(fn=cmd_resume)
+    c = sub.add_parser("collect")
+    c.add_argument("family", choices=["web", "native-textedit"])
+    c.add_argument("--episodes", type=int, default=1)
+    c.add_argument("--start-seed", type=int, default=1000)
+    c.add_argument("--headed", action="store_true")
+    c.set_defaults(fn=cmd_collect)
+    sub.add_parser("ingest").set_defaults(fn=cmd_ingest)
+    sub.add_parser("verify").set_defaults(fn=cmd_verify)
+    sub.add_parser("split").set_defaults(fn=cmd_split)
+    e = sub.add_parser("export")
+    e.add_argument("--shard-rows", type=int, default=5000)
+    e.set_defaults(fn=cmd_export)
+    sub.add_parser("audit").set_defaults(fn=cmd_audit)
+    sub.add_parser("release").set_defaults(fn=cmd_release)
+    pc = sub.add_parser("preprocess-check")
+    pc.add_argument("--sample-count", type=int, default=6)
+    pc.add_argument("--batch-size", type=int, default=2)
+    pc.set_defaults(fn=cmd_preprocess_check)
+    s = sub.add_parser("supervise")
+    s.add_argument("--interval", type=int, default=5)
+    s.add_argument("--once", action="store_true")
+    s.add_argument("--max-jobs", type=int, default=0)
+    s.set_defaults(fn=cmd_supervise)
+    st = sub.add_parser("start-supervisor")
+    st.add_argument("--interval", type=int, default=5)
+    st.set_defaults(fn=cmd_start_supervisor)
+    sub.add_parser("stop").set_defaults(fn=cmd_stop)
+    q = sub.add_parser("enqueue")
+    q.add_argument("job_type")
+    q.add_argument("--config", default="{}")
+    q.add_argument("--priority", type=int, default=100)
+    q.set_defaults(fn=cmd_enqueue)
+    sub.add_parser("smoke-test").set_defaults(fn=cmd_smoke)
+    return p
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,51 @@
+{
+  "files": {
+    "LICENSE": {
+      "bytes": 11343,
+      "sha256": "50cbab8a892c5f2993b8c7351a99182507472def3b1374558308605d99b86b32"
+    },
+    "README.md": {
+      "bytes": 3721,
+      "sha256": "50ca45b87d976d9850de95ad00e76fba77e105c2cdef1093b8e3bb261d9a1787"
+    },
+    "config.json": {
+      "bytes": 2908,
+      "sha256": "ed1c1723241f23f7f4e23430759cbd7dcfb4103cbdfe052bfe7626b57c2615b4"
+    },
+    "merges.txt": {
+      "bytes": 3353259,
+      "sha256": "a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d"
+    },
+    "preprocessor_config.json": {
+      "bytes": 390,
+      "sha256": "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516"
+    },
+    "tokenizer.json": {
+      "bytes": 12807196,
+      "sha256": "fe000e3ed39ed12b8d2481d527d44f93c65d37e87645d2dcc80d1bf9d50d2927"
+    },
+    "tokenizer_config.json": {
+      "bytes": 16712,
+      "sha256": "e611fbccc7c29ef3b1cafb1cb7ea548d189968632901d678fd62be68c47885de"
+    },
+    "video_preprocessor_config.json": {
+      "bytes": 386,
+      "sha256": "d039cd7d88b3502a99edd455496b75b44ecf7dd3b3669748bafac37e6cecc085"
+    },
+    "vocab.json": {
+      "bytes": 6722759,
+      "sha256": "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003"
+    }
+  },
+  "model_repo": "Qwen/Qwen3.5-2B-Base",
+  "packages": {
+    "huggingface_hub": "0.36.0",
+    "pillow": "11.3.0",
+    "torch": "2.8.0",
+    "transformers": "4.57.3"
+  },
+  "retrieved_at": "2026-12-15T06:06:40Z",
+  "revision": "b1485b2fa6dfa1287294f269f5fb618e03d52d7c",
+  "schema_version": "slipstream.preprocessing_lock.v1",
+  "weights_downloaded": false
+}

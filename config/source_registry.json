@@ -1,0 +1,57 @@
+{
+  "schema_version": "slipstream.source_registry.v1",
+  "updated_at": "2026-12-15T05:55:00Z",
+  "sources": [
+    {
+      "source_id": "generated:web_register_fixture",
+      "canonical_url": "local:fixtures/project-register",
+      "revision": "web_register.v1",
+      "retrieval_date": "2026-12-15",
+      "license": "original generated synthetic fixture",
+      "allowed_use": "training",
+      "review_decision": "admit_generated",
+      "source_split": "generated",
+      "notes": "Synthetic construction project register; no upstream material."
+    },
+    {
+      "source_id": "xlangai/AgentNet",
+      "canonical_url": "https://huggingface.co/datasets/xlangai/AgentNet",
+      "revision": null,
+      "retrieval_date": null,
+      "license": "MIT per initial dataset card; requires pinned revision verification",
+      "allowed_use": "unresolved",
+      "review_decision": "hold_until_license_revision_alignment_adapter_complete",
+      "source_split": "official_train_only_when_verified"
+    },
+    {
+      "source_id": "webagentlab/webchain",
+      "canonical_url": "https://huggingface.co/datasets/webagentlab/webchain",
+      "revision": null,
+      "retrieval_date": null,
+      "license": "CC BY 4.0 per initial dataset card; requires pinned revision verification",
+      "allowed_use": "unresolved",
+      "review_decision": "hold_until_license_revision_alignment_adapter_complete",
+      "source_split": "trace_sft_only_single_lineage"
+    },
+    {
+      "source_id": "Chengheng/Webintosh",
+      "canonical_url": "https://huggingface.co/datasets/Chengheng/Webintosh",
+      "revision": null,
+      "retrieval_date": null,
+      "license": "Apache-2.0 per initial dataset card; requires pinned revision verification",
+      "allowed_use": "unresolved",
+      "review_decision": "hold_until_license_revision_alignment_adapter_complete",
+      "source_split": "upstream_train_only"
+    },
+    {
+      "source_id": "macpaw-research/GUIrilla-Task",
+      "canonical_url": "https://huggingface.co/datasets/macpaw-research/GUIrilla-Task",
+      "revision": null,
+      "retrieval_date": null,
+      "license": "publisher describes noncommercial terms",
+      "allowed_use": "excluded",
+      "review_decision": "exclude_noncommercial_restriction",
+      "source_split": null
+    }
+  ]
+}
