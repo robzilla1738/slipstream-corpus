@@ -320,7 +320,22 @@ def scan_and_index(conn=None, full=False):
                 continue
             grade = rec["audit_only"].get("grade", "C") if ep_pass else "C"
             leakage_group = rec["task"].get("leakage_group") or rec["task"].get("split_group") or rec.get("episode_id")
-            split = split_overrides.get(leakage_group) or split_for_group(rec["task"].get("split_group", rec.get("episode_id", "unknown")))
+            frame_hash = rec["input"]["observation"].get("image_sha256")
+            goal_hash = stable_hash(" ".join(str(rec.get("input", {}).get("goal", "")).lower().split()))
+            split = split_overrides.get(leakage_group)
+            if not split and (frame_hash or goal_hash):
+                # Split stickiness: content that already exists in one split must
+                # never re-enter another split through a newly generated episode.
+                # Otherwise every scan discovers fresh cross-split duplicates,
+                # moves rows to holdout and invalidates the export rebuild in a
+                # loop that never converges while collection continues.
+                prior = conn.execute(
+                    "SELECT split FROM decisions_index WHERE (frame_hash=? AND frame_hash!='') OR (goal_hash=? AND goal_hash!='') LIMIT 1",
+                    (frame_hash or "", goal_hash or ""),
+                ).fetchone()
+                if prior:
+                    split = prior["split"]
+            split = split or split_for_group(rec["task"].get("split_group", rec.get("episode_id", "unknown")))
             coverage = decision_coverage(rec)
             row = {
                 "decision_id": rec["decision_id"], "episode_id": rec["episode_id"], "split": split, "grade": grade,
