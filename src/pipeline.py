@@ -773,6 +773,11 @@ def _write_export_shard(conn, out_root, split, part, shard_no):
     view_records = write_training_view_shards(out_root, split, shard_name, [x["canonical"] for x in part])
     new_sums = [f"{rec['sha256']}  {rec['file']}" for rec in view_records]
     media_lines = []
+    extra_media = {}
+    for rec in view_records:
+        for ref in rec.get("media_refs") or []:
+            if ref not in extra_media:
+                extra_media[ref] = None
     for x in part:
         image = x["canonical"].get("input", {}).get("observation", {}).get("image")
         digest = x["canonical"].get("input", {}).get("observation", {}).get("image_sha256")
@@ -781,6 +786,25 @@ def _write_export_shard(conn, out_root, split, part, shard_no):
         src = PROJECT_ROOT / image
         if not src.exists():
             raise RuntimeError(f"missing source media during export: {image}")
+        rel_media = _portable_media_relpath(image)
+        dst = out_root / rel_media
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if not dst.exists():
+            try:
+                import os
+                os.link(src, dst)
+            except OSError:
+                shutil.copy2(src, dst)
+        conn.execute("INSERT OR IGNORE INTO export_media(image,file,sha256,exported_at) VALUES(?,?,?,?)", (image, str(rel_media), digest, utc_now()))
+        media_lines.append({"image": image, "file": str(rel_media), "sha256": digest})
+        new_sums.append(f"{digest}  {rel_media}")
+    for image in sorted(extra_media):
+        if conn.execute("SELECT 1 FROM export_media WHERE image=?", (image,)).fetchone():
+            continue
+        src = PROJECT_ROOT / image
+        if not src.exists():
+            raise RuntimeError(f"missing view media during export: {image}")
+        digest = sha256_file(src)
         rel_media = _portable_media_relpath(image)
         dst = out_root / rel_media
         dst.parent.mkdir(parents=True, exist_ok=True)

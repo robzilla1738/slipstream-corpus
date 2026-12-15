@@ -57,14 +57,23 @@ def sequence_rows(records, max_len=4):
             if len(chunk) < 2:
                 continue
             first = chunk[0]["input"]["observation"]
+            image, image_sha256, marks = first.get("image"), first.get("image_sha256"), None
+            try:
+                from setmarks import marked_observation_image
+                marked = marked_observation_image(first)
+                if marked:
+                    image, image_sha256, marks = marked["image"], marked["image_sha256"], marked["marks"]
+            except Exception:
+                pass
             out.append({
                 "schema_version": "slipstream.sequence_row.v1",
                 "sequence_id": f"{episode_id}-seq{start // max_len + 1:03d}",
                 "episode_id": episode_id,
                 "decision_ids": [x["decision_id"] for x in chunk],
                 "goal": chunk[0]["input"]["goal"],
-                "image": first.get("image"),
-                "image_sha256": first.get("image_sha256"),
+                "image": image,
+                "image_sha256": image_sha256,
+                "marks": marks,
                 "actions": [serialize_action(x["target"]) for x in chunk],
                 "interruption_boundary": "after_last_action_reobserve",
                 "action_contract": "slipstream.action.v1",
@@ -72,11 +81,31 @@ def sequence_rows(records, max_len=4):
     return out
 
 
+def apply_marks(row, rec):
+    """Replace the row image with its set-of-marks variant when possible.
+
+    Vision rows have no textual control list, so random refs must be readable
+    in the pixels themselves; otherwise the label is unlearnable.
+    """
+    try:
+        from setmarks import marked_observation_image
+        marked = marked_observation_image(rec["input"]["observation"])
+        if marked:
+            row["image"] = marked["image"]
+            row["image_sha256"] = marked["image_sha256"]
+            row["marks"] = marked["marks"]
+    except Exception:
+        pass
+    return row
+
+
 def rows_for_view(records, view):
     if view in ("vision", "hybrid", "line_dsl"):
         rows = []
         for rec in records:
             row = base_view_row(rec)
+            if view == "vision":
+                row = apply_marks(row, rec)
             if view in ("hybrid", "line_dsl"):
                 row["controls"] = compact_controls(rec["input"]["observation"])
             if view == "line_dsl":
@@ -127,7 +156,8 @@ def write_training_view_shards(out_root, split, canonical_shard_name, records):
         rel = Path("sft") / view / split / f"{stem}.jsonl.gz"
         data = gz_bytes(rows)
         write_bytes_atomic(out_root / rel, data)
-        meta = {"view": view, "split": split, "file": str(rel), "rows": len(rows), "sha256": sha256_bytes(data), "canonical_shard": canonical_shard_name}
+        media_refs = sorted({row["image"] for row in rows if row.get("image")})
+        meta = {"view": view, "split": split, "file": str(rel), "rows": len(rows), "sha256": sha256_bytes(data), "canonical_shard": canonical_shard_name, "media_refs": media_refs}
         write_json_atomic(out_root / (str(rel) + ".meta.json"), meta)
         written.append(meta)
     return written

@@ -303,6 +303,11 @@ def checker_final_state(case, handle):
             if not path.exists(): return None
             with path.open(newline="", encoding="utf-8") as f:
                 return {"row_ids": [r["id"] for r in csv.DictReader(f)]}
+        if task["schema_version"] == "task.web_grid.v1":
+            path = state.export_dir / f"{episode}-{task['target_id']}-grid-save.json"
+            if not path.exists(): return None
+            payload = json.loads(path.read_text())
+            return {"row_id": payload.get("row_id"), "status": payload.get("status"), "note": payload.get("note")}
         path = state.export_dir / f"{episode}-change-order.json"
         if not path.exists(): return None
         payload = json.loads(path.read_text())
