@@ -84,3 +84,6 @@ Browser→TextEdit cross-app collection now has five verified workflow variants:
 ## 2026-12-15 — Release document generation
 
 Release acceptance now writes a dataset card, attribution file, source-decision file and machine-readable release manifest into the export root. The manifest records document/checksum artifacts, admitted and held/excluded sources, target Qwen preprocessing identity, evaluation-answer exclusion and current gates. The source registry was completed for all currently admitted generated fixture families and corrected for the actual native workbench provenance revision.
+
+- 2026-12-15: Expanded controlled operations coverage to 63 curated workflow families across healthcare administration, education, logistics, IT service, finance and property management. These are domain-distinct synthetic workflows with seed-derived case identifiers, not renamed clones; planner caps distribute collection across them while public imports continue. [session:339574b4be054e32844394f126e8c13e]
+- 2026-12-15: Planner now enforces source-mix origin ceilings (controlled web 300k, native 350k, cross-app 150k, public web 60k) in addition to per-family diversity caps, preventing fast controlled fixtures from crowding out slower native/cross collection. [session:339574b4be054e32844394f126e8c13e]
