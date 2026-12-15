@@ -64,7 +64,7 @@ def ensure_receipt():
         "retrieved_at": utc_now(),
         "license": "CC BY 4.0",
         "license_evidence": files,
-        "upstream_lineage": "WebChain v2 human-annotated live-web interaction trajectories; synthetic CoT fields are not imported",
+        "upstream_lineage": "WebChain Trace SFT final trace-level human-annotated live-web interaction trajectories; synthetic CoT fields are not imported",
         "attribution": "Fan Sicheng and the WebChain authors",
         "allowed_use": "training with attribution, subject to local privacy/alignment filtering",
         "review_decision": "admit_trace_sft_grade_b_after_checks",
@@ -123,22 +123,21 @@ def action_target(row, width, height):
     return target, None
 
 
-def load_metadata():
-    meta = hf_download("data/seed_sft/metadata/actions.parquet")
-    traces_p = hf_download("data/seed_sft/metadata/traces.parquet")
-    windows_p = hf_download("data/seed_sft/metadata/windows.parquet")
+def load_metadata(part):
+    base = f"data/trace_sft/parts/{part}/metadata"
+    meta = hf_download(base + "/actions.parquet")
+    traces_p = hf_download(base + "/traces.parquet")
     action_cols = [
         "trace_uid", "sft_turn_index", "action_type", "included_in_sft", "bbox_normalized", "input_text", "value",
         "image_width", "image_height", "selector", "host", "host_title", "source_step_id", "source_step_index",
     ]
     actions = pq.read_table(meta, columns=action_cols).to_pylist()
-    traces = {r["uid"]: r for r in pq.read_table(traces_p, columns=["uid", "query", "user_query", "primary_host", "web_type", "intent_type"]).to_pylist()}
-    windows = {(r["trace_uid"], int(r["window_index"])): r for r in pq.read_table(windows_p).to_pylist()}
+    traces = {r["uid"]: r for r in pq.read_table(traces_p, columns=["uid", "user_query", "description", "exclude_reasons", "raw_action_counts"]).to_pylist()}
     by_trace = defaultdict(dict)
     for row in actions:
         if row["included_in_sft"] and row["sft_turn_index"] is not None:
             by_trace[row["trace_uid"]][int(row["sft_turn_index"])] = row
-    return by_trace, traces, windows
+    return by_trace, traces
 
 
 def compact_public_action(target):
@@ -160,11 +159,11 @@ def convert_image(image_bytes):
     return compressed, blob
 
 
-def seed_sft_files():
-    index_path = hf_download("data/seed_sft/dataset_index.json")
+def trace_sft_files():
+    index_path = hf_download("data/trace_sft/dataset_index.json")
     data = json.loads(Path(index_path).read_text())
     files = data.get("files", []) if isinstance(data, dict) else data
-    return sorted("data/seed_sft/" + f["path"] for f in files if "/sft/" in f.get("path", ""))
+    return sorted("data/trace_sft/" + f["path"] for f in files if "/sft/" in f.get("path", ""))
 
 
 def split_sft_path(rel):
@@ -174,7 +173,7 @@ def split_sft_path(rel):
 
 def iter_window_rows(pf, start_window):
     row_offset = 0
-    columns = ["uid", "images", "inputs"]
+    columns = ["uid", "images"]
     for group_index in range(pf.metadata.num_row_groups):
         group_rows = pf.metadata.row_group(group_index).num_rows
         if row_offset + group_rows <= start_window:
@@ -190,13 +189,13 @@ def iter_window_rows(pf, start_window):
 
 def import_webchain_shard(part=None, shard=None, max_windows=20, max_decisions=100, start_window=None):
     receipt = ensure_receipt()
-    files = seed_sft_files()
+    files = trace_sft_files()
     cursor_path = PROJECT_ROOT / "state" / "webchain_cursor.json"
     from util import read_json
     cursor = read_json(cursor_path, {})
     part = part or cursor.get("part") or "part_00"
-    shard = shard or cursor.get("shard") or "webchain_seed_demo_sft-00000.parquet"
-    sft_rel = f"data/seed_sft/parts/{part}/sft/{shard}"
+    shard = shard or cursor.get("shard") or "webchain_raw_full_sft-00000.parquet"
+    sft_rel = f"data/trace_sft/parts/{part}/sft/{shard}"
     try:
         file_index = files.index(sft_rel)
     except ValueError:
@@ -204,7 +203,7 @@ def import_webchain_shard(part=None, shard=None, max_windows=20, max_decisions=1
         sft_rel = files[0]
         part, shard = split_sft_path(sft_rel)
     sft_path = hf_download(sft_rel)
-    by_trace, traces, windows = load_metadata()
+    by_trace, traces = load_metadata(part)
     pf = pq.ParquetFile(sft_path)
     funnel = Counter()
     episode_results = []
@@ -216,21 +215,16 @@ def import_webchain_shard(part=None, shard=None, max_windows=20, max_decisions=1
         if len(episode_results) >= max_windows or decisions_written >= max_decisions:
             break
         row_cursor = ordinal + 1
-        window_uid = row["uid"]
-        trace_uid, wsuffix = window_uid.rsplit("::w", 1)
-        window_index = int(wsuffix)
-        episode_id = f"webchain-{trace_uid[:12]}-w{window_index:03d}"
-        funnel["windows_seen"] += 1
-        wmeta = windows.get((trace_uid, window_index))
+        trace_uid = row["uid"]
+        episode_id = f"webchain-{trace_uid[:12]}"
+        funnel["traces_seen"] += 1
         trace = traces.get(trace_uid, {})
-        if not wmeta or not trace:
+        if not trace:
             funnel["missing_metadata"] += 1
             quarantine("missing_metadata", {"episode_id": episode_id, "trace_uid": trace_uid})
             continue
-        start = int(wmeta["start_sft_turn_index"])
-        end = int(wmeta["end_sft_turn_index"])
-        actions = [by_trace.get(trace_uid, {}).get(i) for i in range(start, end + 1)]
-        actions = [a for a in actions if a]
+        action_map = by_trace.get(trace_uid, {})
+        actions = [action_map[i] for i in sorted(action_map)]
         images = row["images"]
         if len(actions) != len(images) or not actions:
             funnel["alignment_failure"] += 1
@@ -241,7 +235,9 @@ def import_webchain_shard(part=None, shard=None, max_windows=20, max_decisions=1
         decisions = []
         window_bad = False
         recent = []
-        query = (trace.get("query") or trace.get("user_query") or "").strip().lstrip("- ").strip()
+        query = (trace.get("user_query") or trace.get("query") or "").strip().lstrip("- ").strip()
+        host_counts = Counter((a.get("host") or "unknown_site") for a in actions)
+        primary_host = host_counts.most_common(1)[0][0] if host_counts else "unknown_site"
         for idx, (image_bytes, action) in enumerate(zip(images, actions), 1):
             decision_id = f"{episode_id}-d{idx:02d}"
             funnel["decisions_seen"] += 1
@@ -308,9 +304,9 @@ def import_webchain_shard(part=None, shard=None, max_windows=20, max_decisions=1
                 },
                 "task": {
                     "family": "public_web_trace",
-                    "web_type": trace.get("web_type"),
-                    "intent_type": trace.get("intent_type"),
-                    "primary_host": trace.get("primary_host"),
+                    "web_type": "trace_sft",
+                    "intent_type": "raw_trace",
+                    "primary_host": primary_host,
                     "leakage_group": f"webchain-trace-{trace_uid}",
                     "split_group": "webchain-train",
                     "instruction_revision": 1,
@@ -351,7 +347,7 @@ def import_webchain_shard(part=None, shard=None, max_windows=20, max_decisions=1
                 "decision_count": len(decisions),
                 "accepted_decision_count": len(decisions),
                 "grade_counts": {"B": len(decisions)},
-                "source": {"dataset": DATASET, "revision": REVISION, "part": part, "shard": shard, "window_uid": window_uid},
+                "source": {"dataset": DATASET, "revision": REVISION, "part": part, "shard": shard, "trace_uid": trace_uid},
             }
             write_json_atomic(episode_dir / "episode.json", summary)
             episode_results.append({"episode_id": episode_id, "decisions": len(decisions)})
