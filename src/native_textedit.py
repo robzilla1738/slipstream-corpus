@@ -8,6 +8,7 @@ from pathlib import Path
 from util import (
     DATA_ROOT,
     PROJECT_ROOT,
+    compress_image_bytes,
     content_address_blob,
     monotonic_ms,
     image_stats,
@@ -37,14 +38,11 @@ def capture_screen(episode_dir, episode_id, step):
     data = out.read_bytes()
     out.unlink()
     try:
-        from PIL import Image
-        import io
-        img = Image.open(io.BytesIO(data)).convert("RGB")
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=84, optimize=True)
-        data = buf.getvalue()
-        ext = ".jpg"
+        compressed = compress_image_bytes(data, max_width=768, quality=50)
+        data = compressed["data"]
+        ext = ".webp"
     except Exception:
+        compressed = None
         ext = ".png"
     blob = content_address_blob(data, ext)
     frame_id = f"{episode_id}-native-f{step:02d}-{blob['sha256'][:10]}"
@@ -55,7 +53,9 @@ def capture_screen(episode_dir, episode_id, step):
         "image": blob["path"],
         "image_sha256": blob["sha256"],
         "size_px": [stats.get("width"), stats.get("height")],
-        "pixel_density": 2 if stats.get("width", 0) > 1600 else 1,
+        "source_size_px": [compressed["source_width"], compressed["source_height"]] if compressed else [stats.get("width"), stats.get("height")],
+        "storage_format": compressed["format"] if compressed else "PNG",
+        "pixel_density": 2 if (compressed["source_width"] if compressed else stats.get("width", 0)) > 1600 else 1,
         "coordinate_space": {"origin": "top-left", "units": "image_pixels", "display": "primary", "box_format": "[left,top,right,bottom)"},
         "controls": [],
         "capture_monotonic_ms": monotonic_ms(),
@@ -86,12 +86,12 @@ def generate_textedit_task(seed: int, episode_id=None):
         "seed": seed,
         "family": "native_mac_textedit_documents",
         "primary_origin": "native_mac",
-        "instruction": f"Change the sentence about the {topic} so it says it is confirmed, save the document, and leave every other sentence unchanged.",
+        "instruction": f"Change the sentence about the {topic} so it says it is confirmed, save the document, and leave every other sentence unchanged. Synthetic note bundle {seed}.",
         "old_sentence": old,
         "new_sentence": new,
         "initial_content": content,
         "expected_content": expected,
-        "leakage_group": "textedit-replace-sentence-v1",
+        "leakage_group": f"textedit-seedgroup-{seed % 19}",
         "split_group": f"textedit-seed-{seed % 19}",
     }
 

@@ -1,0 +1,110 @@
+import json
+
+from ledger import enqueue
+from pipeline import scan_and_index
+from util import PROJECT_ROOT, read_json, utc_now, write_json_atomic
+
+PLANNER_STATE = PROJECT_ROOT / "state" / "planner.json"
+
+# Conservative pre-release caps prevent one template from dominating while the
+# remaining fixture families are still being built. These are planner limits,
+# not quality exemptions.
+FAMILY_CAPS = {
+    "controlled_web_project_register": 20000,
+    "controlled_web_change_order_form": 20000,
+    "controlled_web_rfi_grid": 20000,
+    "public_web_trace": 60000,
+    "native_textedit_document_edit": 350000,
+}
+
+
+def family_counts(conn):
+    rows = conn.execute("SELECT family,grade,COUNT(*) n FROM decisions_index GROUP BY family,grade").fetchall()
+    counts = {}
+    for r in rows:
+        counts.setdefault(r["family"] or "unknown", 0)
+        counts[r["family"] or "unknown"] += r["n"]
+    return counts
+
+
+def plan_next_jobs(conn):
+    scan_and_index(conn)
+    counts = family_counts(conn)
+    state = read_json(PLANNER_STATE, {})
+    cycle = int(state.get("cycle", 0)) + 1
+    web_seed = int(state.get("next_web_seed", 40000))
+    form_seed = int(state.get("next_form_seed", 50000))
+    grid_seed = int(state.get("next_grid_seed", 70000))
+    native_seed = int(state.get("next_native_seed", 90000))
+
+    planned = []
+    deps = []
+    reg_n = counts.get("controlled_web_project_register", 0)
+    form_n = counts.get("controlled_web_change_order_form", 0)
+    grid_n = counts.get("controlled_web_rfi_grid", 0)
+    public_n = counts.get("public_web_trace", 0)
+
+    # Milestone-paced batches: large enough to amortize verification/export,
+    # small enough that failures and audits remain inspectable.
+    if reg_n < FAMILY_CAPS["controlled_web_project_register"]:
+        episodes = 100
+        key = enqueue(conn, "collect_web", {"episodes": episodes, "start_seed": web_seed, "headless": True, "workers": 6, "planner_cycle": cycle}, priority=10)
+        planned.append({"job_type": "collect_web", "job_key": key, "episodes": episodes, "start_seed": web_seed})
+        deps.append(key)
+        web_seed += episodes * 17 + 1000
+    if form_n < FAMILY_CAPS["controlled_web_change_order_form"]:
+        episodes = 75
+        key = enqueue(conn, "collect_web_form", {"episodes": episodes, "start_seed": form_seed, "headless": True, "workers": 6, "planner_cycle": cycle}, priority=11)
+        planned.append({"job_type": "collect_web_form", "job_key": key, "episodes": episodes, "start_seed": form_seed})
+        deps.append(key)
+        form_seed += episodes * 29 + 1000
+    if grid_n < FAMILY_CAPS["controlled_web_rfi_grid"]:
+        episodes = 60
+        key = enqueue(conn, "collect_web_grid", {"episodes": episodes, "start_seed": grid_seed, "headless": True, "workers": 6, "planner_cycle": cycle}, priority=12)
+        planned.append({"job_type": "collect_web_grid", "job_key": key, "episodes": episodes, "start_seed": grid_seed})
+        deps.append(key)
+        grid_seed += episodes * 31 + 1000
+    if public_n < FAMILY_CAPS["public_web_trace"]:
+        key = enqueue(conn, "ingest_webchain", {"max_windows": 20, "max_decisions": 100, "planner_cycle": cycle}, priority=12)
+        planned.append({"job_type": "ingest_webchain", "job_key": key, "max_decisions": 100})
+        deps.append(key)
+
+    # Keep native liveness exercised every cycle without letting the single
+    # visible desktop actor starve browser collection. Scaling native requires
+    # additional application families and longer uninterrupted runtime.
+    if counts.get("native_textedit_document_edit", 0) < FAMILY_CAPS["native_textedit_document_edit"]:
+        key = enqueue(conn, "collect_native_textedit", {"seed": native_seed, "planner_cycle": cycle}, priority=13)
+        planned.append({"job_type": "collect_native_textedit", "job_key": key, "seed": native_seed})
+        deps.append(key)
+        native_seed += 31
+
+    if not deps:
+        return {"ok": False, "planned": [], "reason": "all_current_family_caps_reached", "counts": counts}
+
+    verify = enqueue(conn, "verify_scan", {"planner_cycle": cycle}, priority=20, depends_on=deps)
+    export = enqueue(conn, "export", {"planner_cycle": cycle}, priority=30, depends_on=[verify])
+    full_export_check = (cycle % 10 == 1) or sum(counts.values()) < 5000
+    export_verify = enqueue(conn, "verify_export", {"full": full_export_check, "planner_cycle": cycle}, priority=32, depends_on=[export])
+    qwen = enqueue(conn, "qwen_cpu_check", {"sample_count": 8, "batch_size": 2, "planner_cycle": cycle}, priority=35, depends_on=[export_verify])
+    audit = enqueue(conn, "audit", {"planner_cycle": cycle}, priority=40, depends_on=[qwen])
+    next_plan = enqueue(conn, "plan_next", {"planner_cycle": cycle + 1}, priority=45, depends_on=[audit])
+    planned.extend([
+        {"job_type": "verify_scan", "job_key": verify},
+        {"job_type": "export", "job_key": export},
+        {"job_type": "verify_export", "job_key": export_verify, "full": full_export_check},
+        {"job_type": "qwen_cpu_check", "job_key": qwen},
+        {"job_type": "audit", "job_key": audit},
+        {"job_type": "plan_next", "job_key": next_plan},
+    ])
+    new_state = {
+        "schema_version": "slipstream.planner_state.v1",
+        "cycle": cycle,
+        "next_web_seed": web_seed,
+        "next_form_seed": form_seed,
+        "next_grid_seed": grid_seed,
+        "next_native_seed": native_seed,
+        "updated_at": utc_now(),
+        "last_counts": counts,
+    }
+    write_json_atomic(PLANNER_STATE, new_state)
+    return {"ok": True, "cycle": cycle, "planned": planned, "counts": counts, "caps": FAMILY_CAPS}

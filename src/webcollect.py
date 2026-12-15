@@ -57,7 +57,14 @@ def generate_register_task(seed: int, episode_id: str = None) -> dict:
         })
     rng.shuffle(rows)
     expected_ids = [r["id"] for r in rows if r["trade"] == trade and r["status"] == status]
-    instruction = f"Export only {status.lower()} {trade.lower()} submittals."
+    templates = [
+        "Export only {status} {trade} submittals",
+        "Create the CSV for just the {status} {trade} rows",
+        "Filter the register to {status} {trade} submittals and export them",
+        "Produce an export containing only {trade} items marked {status}",
+    ]
+    style = templates[seed % len(templates)].format(status=status.lower(), trade=trade.lower())
+    instruction = f"{style} for synthetic project bundle {seed}."
     return {
         "schema_version": "task.web_register.v1",
         "episode_id": episode_id,
@@ -69,7 +76,7 @@ def generate_register_task(seed: int, episode_id: str = None) -> dict:
         "status": status,
         "rows": rows,
         "expected_ids": expected_ids,
-        "leakage_group": f"web-register-template-v1",
+        "leakage_group": f"web-register-seedgroup-{seed % 19}",
         "split_group": f"web-register-seed-{seed % 19}",
     }
 

@@ -143,7 +143,7 @@ def convert_image(image_bytes):
     return compressed, blob
 
 
-def import_webchain_shard(part="part_00", shard="webchain_seed_demo_sft-00000.parquet", max_windows=20, max_decisions=100):
+def import_webchain_shard(part="part_00", shard="webchain_seed_demo_sft-00000.parquet", max_windows=20, max_decisions=100, start_window=None):
     receipt = ensure_receipt()
     sft_rel = f"data/seed_sft/parts/{part}/sft/{shard}"
     sft_path = hf_download(sft_rel)
@@ -152,10 +152,18 @@ def import_webchain_shard(part="part_00", shard="webchain_seed_demo_sft-00000.pa
     funnel = Counter()
     episode_results = []
     decisions_written = 0
-    for batch in pf.iter_batches(batch_size=1, columns=["uid", "images", "inputs"]):
+    cursor_path = PROJECT_ROOT / "state" / "webchain_cursor.json"
+    if start_window is None:
+        from util import read_json
+        start_window = int(read_json(cursor_path, {}).get("next_window", 0))
+    row_cursor = start_window
+    for ordinal, batch in enumerate(pf.iter_batches(batch_size=1, columns=["uid", "images", "inputs"])):
+        if ordinal < start_window:
+            continue
         if len(episode_results) >= max_windows or decisions_written >= max_decisions:
             break
         row = batch.to_pylist()[0]
+        row_cursor = ordinal + 1
         window_uid = row["uid"]
         trace_uid, wsuffix = window_uid.rsplit("::w", 1)
         window_index = int(wsuffix)
@@ -228,7 +236,7 @@ def import_webchain_shard(part="part_00", shard="webchain_seed_demo_sft-00000.pa
                 "schema_version": "slipstream.decision.v1",
                 "decision_id": decision_id,
                 "episode_id": episode_id,
-                "step": idx,
+                "step": len(decisions) + 1,
                 "input": {"goal": query, "recent": recent[-4:], "observation": obs},
                 "target": target,
                 "provenance": {
@@ -297,8 +305,11 @@ def import_webchain_shard(part="part_00", shard="webchain_seed_demo_sft-00000.pa
             decisions_written += len(decisions)
             funnel["decisions_written"] += len(decisions)
             funnel["episodes_written"] += 1
+    write_json_atomic(cursor_path, {"schema_version": "slipstream.webchain_cursor.v1", "part": part, "shard": shard, "next_window": row_cursor, "updated_at": utc_now()})
     result = {
         "ok": decisions_written > 0,
+        "start_window": start_window,
+        "next_window": row_cursor,
         "dataset": DATASET,
         "revision": REVISION,
         "part": part,

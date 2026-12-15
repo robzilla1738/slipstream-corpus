@@ -44,7 +44,7 @@
     "torch": "2.8.0",
     "transformers": "4.57.3"
   },
-  "retrieved_at": "2026-12-15T06:28:00Z",
+  "retrieved_at": "2026-12-15T06:42:19Z",
   "revision": "b1485b2fa6dfa1287294f269f5fb618e03d52d7c",
   "schema_version": "slipstream.preprocessing_lock.v1",
   "weights_downloaded": false

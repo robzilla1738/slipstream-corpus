@@ -20,7 +20,12 @@ def generate_form_task(seed, episode_id=None):
     code = CODES[(seed // 5) % len(CODES)]
     nouns = ["panel relocation", "pipe reroute", "duct resize", "beam penetration", "mix adjustment", "door hardware", "fixture substitution"]
     description = f"Coordinate the {rng.choice(nouns)} for area {chr(65 + seed % 8)}-{seed % 40 + 1}."
-    instruction = f"Submit a {priority.lower()} {trade.lower()} change order for ${amount}, needed by {date}."
+    templates = [
+        "Submit a {priority} {trade} change order for ${amount}, needed by {date}",
+        "Enter and confirm the {trade} change order: {priority} priority, ${amount}, due {date}",
+        "Create a {priority} {trade} change order with amount ${amount} and need-by date {date}",
+    ]
+    instruction = templates[seed % len(templates)].format(priority=priority.lower(), trade=trade.lower(), amount=amount, date=date) + f". Use cost code {code}; request bundle {seed}."
     return {
         "schema_version": "task.web_form.v1",
         "episode_id": episode_id,
@@ -35,7 +40,7 @@ def generate_form_task(seed, episode_id=None):
         "code": code,
         "description": description,
         "trades": TRADES,
-        "leakage_group": "web-change-order-template-v1",
+        "leakage_group": f"web-form-seedgroup-{seed % 23}",
         "split_group": f"web-form-seed-{seed % 23}",
     }
 

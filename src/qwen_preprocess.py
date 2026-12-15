@@ -4,7 +4,7 @@ import resource
 import time
 from pathlib import Path
 
-from util import PROJECT_ROOT, REPORTS_ROOT, read_jsonl, sha256_bytes, stable_json, utc_now, write_json_atomic
+from util import PROJECT_ROOT, REPORTS_ROOT, read_json, read_jsonl, sha256_bytes, stable_json, utc_now, write_json_atomic
 
 MODEL_REPO = "Qwen/Qwen3.5-2B-Base"
 MODEL_REVISION = "b1485b2fa6dfa1287294f269f5fb618e03d52d7c"
@@ -48,7 +48,13 @@ def pin_metadata():
             "pillow": PIL.__version__,
         },
     }
-    write_json_atomic(PROJECT_ROOT / "preprocessing" / "qwen3.5-2b-base.lock.json", lock)
+    lock_path = PROJECT_ROOT / "preprocessing" / "qwen3.5-2b-base.lock.json"
+    previous = read_json(lock_path, {}) or {}
+    comparable_new = {k: v for k, v in lock.items() if k != "retrieved_at"}
+    comparable_old = {k: v for k, v in previous.items() if k != "retrieved_at"}
+    if previous.get("retrieved_at") and comparable_old == comparable_new:
+        lock["retrieved_at"] = previous["retrieved_at"]
+    write_json_atomic(lock_path, lock)
     return lock
 
 

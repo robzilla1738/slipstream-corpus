@@ -25,7 +25,7 @@ from ledger import (
     renew_coordinator,
 )
 from pipeline import audit_corpus, decision_index_counts, export_splits, release_acceptance, scan_and_index, split_for_group
-from util import LOGS_ROOT, PROJECT_ROOT, REPORTS_ROOT, host_worker_id, png_stats, read_json, sha256_file, stable_hash, utc_now, write_json_atomic
+from util import DATA_ROOT, LOGS_ROOT, PROJECT_ROOT, REPORTS_ROOT, host_worker_id, png_stats, read_json, sha256_file, stable_hash, utc_now, write_json_atomic
 
 STOP_FILE = PROJECT_ROOT / "state" / "STOP"
 SUPERVISOR_PID = PROJECT_ROOT / "state" / "supervisor.pid"
@@ -100,31 +100,48 @@ def supervisor_info():
         return {"running": False, "stale_pid_file": True}
 
 
+def fresh_module(name):
+    import importlib
+    module = importlib.import_module(name)
+    return importlib.reload(module)
+
+
 def execute_job(conn, row):
     job_type = row["job_type"]
     config = json.loads(row["config_json"])
     key = row["job_key"]
     if job_type == "collect_web":
-        from webcollect import collect_web_batch
-        result = collect_web_batch(episodes=int(config.get("episodes", 25)), start_seed=int(config.get("start_seed", 1000)), headless=bool(config.get("headless", True)), workers=int(config.get("workers", 1)))
+        webcollect = fresh_module("webcollect")
+        result = webcollect.collect_web_batch(episodes=int(config.get("episodes", 25)), start_seed=int(config.get("start_seed", 1000)), headless=bool(config.get("headless", True)), workers=int(config.get("workers", 1)))
         if result["accepted_decisions"] <= 0:
             raise RuntimeError(f"collection produced no accepted decisions: {result}")
         return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
     if job_type == "verify_scan":
-        result = scan_and_index(conn)
+        pipeline = fresh_module("pipeline")
+        result = pipeline.scan_and_index(conn)
         return result, {"valid": result["stats"].get("valid", 0), "invalid": result["stats"].get("invalid", 0)}, {"error_count": result["error_count"]}
     if job_type == "export":
-        result = export_splits()
+        pipeline = fresh_module("pipeline")
+        result = pipeline.export_splits(shard_rows=int(config.get("shard_rows", 5000)))
         return result, {"splits": {k: v["rows"] for k, v in result["manifest"]["splits"].items()}}, {}
+    if job_type == "verify_export":
+        loader = fresh_module("loader")
+        result = loader.verify_export(PROJECT_ROOT / "data" / "exports" / "current", full=bool(config.get("full", True)))
+        write_json_atomic(REPORTS_ROOT / "export-verify.json", result)
+        if not result.get("pass"):
+            raise RuntimeError(f"export verification failed: {result.get('errors', [])[:3]}")
+        return result, {"rows": sum(result.get("rows", {}).values())}, {}
     if job_type == "audit":
-        result = audit_corpus()
+        pipeline = fresh_module("pipeline")
+        result = pipeline.audit_corpus()
         return result, {"decisions": result["counts"]["decisions"]}, {"gates": result["gates"]}
     if job_type == "release_check":
-        result = release_acceptance()
+        pipeline = fresh_module("pipeline")
+        result = pipeline.release_acceptance()
         return result, {"complete": result["complete"]}, {"failed_gates": result["failed_gates"]}
     if job_type == "qwen_cpu_check":
-        from qwen_preprocess import run_cpu_preprocessing_check
-        result = run_cpu_preprocessing_check(sample_count=int(config.get("sample_count", 6)), batch_size=int(config.get("batch_size", 2)))
+        qwen_preprocess = fresh_module("qwen_preprocess")
+        result = qwen_preprocess.run_cpu_preprocessing_check(sample_count=int(config.get("sample_count", 6)), batch_size=int(config.get("batch_size", 2)))
         if not result.get("cpu_preprocessing_verified"):
             raise RuntimeError(f"CPU preprocessing check failed: {result.get('checks')}")
         return result, {"sample_count": result["sample_count"]}, {"cpu_preprocessing_verified": result["cpu_preprocessing_verified"]}
@@ -141,20 +158,32 @@ def execute_job(conn, row):
         ok = reread == clean
         return {"ok": ok, "clean": clean, "resumed": reread}, {"ok": int(ok)}, {}
     if job_type == "collect_web_form":
-        from formcollect import collect_form_batch
-        result = collect_form_batch(episodes=int(config.get("episodes", 20)), start_seed=int(config.get("start_seed", 20000)), headless=bool(config.get("headless", True)), workers=int(config.get("workers", 1)))
+        formcollect = fresh_module("formcollect")
+        result = formcollect.collect_form_batch(episodes=int(config.get("episodes", 20)), start_seed=int(config.get("start_seed", 20000)), headless=bool(config.get("headless", True)), workers=int(config.get("workers", 1)))
         if result["accepted_decisions"] <= 0:
             raise RuntimeError(f"form collection produced no accepted decisions: {result}")
         return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
+    if job_type == "collect_web_grid":
+        gridcollect = fresh_module("gridcollect")
+        result = gridcollect.collect_grid_batch(episodes=int(config.get("episodes", 50)), start_seed=int(config.get("start_seed", 60000)), headless=bool(config.get("headless", True)), workers=int(config.get("workers", 1)))
+        if result["accepted_decisions"] <= 0:
+            raise RuntimeError(f"grid collection produced no accepted decisions: {result}")
+        return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
     if job_type == "collect_native_textedit":
-        from native_textedit import collect_textedit_episode
-        result = collect_textedit_episode(seed=int(config.get("seed", 7000)), episode_id=config.get("episode_id"))
+        native_textedit = fresh_module("native_textedit")
+        result = native_textedit.collect_textedit_episode(seed=int(config.get("seed", 7000)), episode_id=config.get("episode_id"))
         if not result.get("ok"):
             raise RuntimeError(f"native collection failed: {result}")
         return result, {"accepted_decisions": result.get("decisions", 0)}, {}
+    if job_type == "plan_next":
+        import importlib
+        import planner
+        planner = importlib.reload(planner)
+        result = planner.plan_next_jobs(conn)
+        return result, {"planned_jobs": len(result.get("planned", []))}, {}
     if job_type == "ingest_webchain":
-        from import_webchain import import_webchain_shard
-        result = import_webchain_shard(
+        import_webchain = fresh_module("import_webchain")
+        result = import_webchain.import_webchain_shard(
             part=config.get("part", "part_00"),
             shard=config.get("shard", "webchain_seed_demo_sft-00000.parquet"),
             max_windows=int(config.get("max_windows", 20)),
@@ -263,6 +292,9 @@ def cmd_collect(args):
     elif args.family == "web-form":
         from formcollect import collect_form_batch
         result = collect_form_batch(episodes=args.episodes, start_seed=args.start_seed, headless=not args.headed, workers=args.workers)
+    elif args.family == "web-grid":
+        from gridcollect import collect_grid_batch
+        result = collect_grid_batch(episodes=args.episodes, start_seed=args.start_seed, headless=not args.headed, workers=args.workers)
     elif args.family == "native-textedit":
         from native_textedit import collect_textedit_episode
         result = collect_textedit_episode(seed=args.start_seed)
@@ -304,6 +336,14 @@ def cmd_release(args):
     result = release_acceptance()
     print_json(result)
     return 0 if result["complete"] else 1
+
+
+def cmd_verify_export(args):
+    from loader import verify_export
+    result = verify_export(args.root or DATA_ROOT / "exports" / "current", full=not args.sample_only)
+    write_json_atomic(REPORTS_ROOT / "export-verify.json", result)
+    print_json(result)
+    return 0 if result.get("pass") else 1
 
 
 def cmd_preprocess_check(args):
@@ -356,7 +396,7 @@ def build_parser():
     r.add_argument("--start-seed", type=int, default=1000)
     r.set_defaults(fn=cmd_resume)
     c = sub.add_parser("collect")
-    c.add_argument("family", choices=["web", "web-form", "native-textedit"])
+    c.add_argument("family", choices=["web", "web-form", "web-grid", "native-textedit"])
     c.add_argument("--episodes", type=int, default=1)
     c.add_argument("--start-seed", type=int, default=1000)
     c.add_argument("--headed", action="store_true")
@@ -374,6 +414,10 @@ def build_parser():
     e = sub.add_parser("export")
     e.add_argument("--shard-rows", type=int, default=5000)
     e.set_defaults(fn=cmd_export)
+    ve = sub.add_parser("verify-export")
+    ve.add_argument("--root", default=None)
+    ve.add_argument("--sample-only", action="store_true")
+    ve.set_defaults(fn=cmd_verify_export)
     sub.add_parser("audit").set_defaults(fn=cmd_audit)
     sub.add_parser("release").set_defaults(fn=cmd_release)
     pc = sub.add_parser("preprocess-check")
