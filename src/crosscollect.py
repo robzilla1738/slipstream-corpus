@@ -156,13 +156,11 @@ def collect_cross_episode(seed=100000, episode_id=None, workflow="browser_texted
                     step_ok = target.read_text() == task["expected_content"]
                     expected = {"saved_bytes_sha256": sha256_bytes(task["expected_content"].encode())}; observed = {"saved_bytes_sha256": sha256_bytes(target.read_bytes())}
                 else:
-                    close_textedit_document(target.name); time.sleep(0.5)
-                    subprocess.run(["open", "-a", "TextEdit", str(target)], check=True, timeout=10); time.sleep(0.7)
+                    close_textedit_document(target.name); time.sleep(0.35)
                     neighbor_ok = sha256_bytes(neighbor.read_bytes()) == neighbor_hash
                     step_ok = target.read_text() == task["expected_content"] and neighbor_ok
-                    expected = {"reopened_sha256": sha256_bytes(task["expected_content"].encode()), "neighbor_sha256": neighbor_hash}
-                    observed = {"reopened_sha256": sha256_bytes(target.read_bytes()), "neighbor_sha256": sha256_bytes(neighbor.read_bytes())}
-                    close_textedit_document(target.name)
+                    expected = {"saved_sha256": sha256_bytes(task["expected_content"].encode()), "neighbor_sha256": neighbor_hash}
+                    observed = {"saved_sha256": sha256_bytes(target.read_bytes()), "neighbor_sha256": sha256_bytes(neighbor.read_bytes())}
                 dispatch_ms = monotonic_ms() - dispatch_start
                 rec = {
                     "schema_version": "slipstream.decision.v1", "decision_id": f"{episode_id}-d{step:02d}", "episode_id": episode_id, "step": step,
