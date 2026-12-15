@@ -562,10 +562,14 @@ def collect_native_ops_episode(workflow, seed, episode_id=None, proc_name="Nativ
         deadline = time.time() + 8
         while time.time() < deadline and not (state_dir / "state.json").exists():
             time.sleep(0.15)
-        try:
-            require_osascript('tell application "System Events" to tell process "' + proc_name + '" to set frontmost to true', timeout=5)
-        except Exception:
-            pass
+        if proc_name == "NativeOps":
+            try:
+                require_osascript('tell application "System Events" to tell process "' + proc_name + '" to set frontmost to true', timeout=5)
+            except Exception:
+                pass
+        # Parallel lanes never raise windows: AX dispatch and window-filter
+        # capture are focus-independent, and avoiding frontmost keeps global
+        # keyboard focus stable for any co-running keystroke-based collector.
         win_deadline = time.time() + 6
         while time.time() < win_deadline and not ax_exists("window 1", proc=proc_name):
             time.sleep(0.2)
