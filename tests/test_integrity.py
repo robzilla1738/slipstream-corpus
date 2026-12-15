@@ -235,7 +235,7 @@ class OpsWorkflowTests(unittest.TestCase):
 class NativeOpsWorkflowTests(unittest.TestCase):
     def test_native_ops_task_actions_cover_all_workflows(self):
         import native_ops
-        self.assertGreaterEqual(len(native_ops.WORKFLOWS), 28)
+        self.assertGreaterEqual(len(native_ops.WORKFLOWS), 60)
         for workflow in native_ops.WORKFLOWS:
             task = native_ops.generate_native_ops_task(workflow, 510101)
             actions = native_ops.planned_native_ops_actions(task)
