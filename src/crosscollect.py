@@ -55,6 +55,16 @@ MULTI_TEMPLATE_VARIANTS = [
     ("browser_textedit_quality_release_transfer", "cross_app_browser_textedit_quality_release_transfer", "quality release", [("Owner", "PENDING-OWNER", "owner"), ("Reference code", "PENDING-CODE", "reference"), ("Review date", "PENDING-DATE", "review_date")], "Copy the browser owner, reference code, and review date into the TextEdit quality release in the shown order, save it, and leave the other lines unchanged. Cross-app quality release {seed}."),
 ]
 for key, family, doc_name, multi_fields, instruction in MULTI_TEMPLATE_VARIANTS:
+    multi_fields = list(multi_fields)
+    additions = []
+    if len(multi_fields) == 2:
+        additions = [("Location", "PENDING-LOCATION", "location"), ("Priority", "PENDING-PRIORITY", "priority")]
+    elif len(multi_fields) == 3:
+        additions = [("Location", "PENDING-LOCATION", "location")] if sum(key.encode()) % 2 == 0 else [("Priority", "PENDING-PRIORITY", "priority")]
+    multi_fields.extend(additions)
+    if additions:
+        names = " and ".join(label.lower() for label, _, _ in additions)
+        instruction += " Copy the browser " + names + " into the matching placeholders as well."
     CROSS_VARIANTS[key] = {"family": family, "kind": "multi_template", "doc_name": doc_name, "multi_fields": multi_fields, "instruction": instruction}
 
 
@@ -67,6 +77,8 @@ def generate_cross_task(seed, episode_id=None, workflow="browser_textedit_refere
     distractors = [f"RF-{(seed + 37 * (i + 1)) % 1000:03d}-{chr(65 + (seed + i) % 20)}{(seed + 11 * i) % 89:02d}" for i in range(3)]
     wrong = distractors[0]
     review_date = f"2026-{1 + seed % 12:02d}-{1 + (seed * 3) % 28:02d}"
+    location = ["North clinic", "Depot 4", "Plant 2", "Civic center", "Warehouse 7"][(seed + 1) % 5]
+    priority = ["Routine", "High", "Critical"][(seed + 2) % 3]
     closing = f"Do not alter the closing line {seed}.\n"
     if spec["kind"] == "correction":
         initial = f"Synthetic handoff note {seed}.\nReference code: {wrong}\n" + closing
@@ -86,7 +98,7 @@ def generate_cross_task(seed, episode_id=None, workflow="browser_textedit_refere
     elif spec["kind"] == "multi_template":
         labels = []
         replacement_pairs = []
-        source_values = {"reference": reference, "owner": owner, "review_date": review_date}
+        source_values = {"reference": reference, "owner": owner, "review_date": review_date, "location": location, "priority": priority}
         for label, placeholder, source in spec["multi_fields"]:
             labels.append(f"{label}: {placeholder}")
             replacement_pairs.append((source_values[source], placeholder))
@@ -117,7 +129,7 @@ def generate_cross_task(seed, episode_id=None, workflow="browser_textedit_refere
     instruction = spec["instruction"].format(seed=seed)
     return {
         "schema_version": "task.cross_app_handoff.v2", "episode_id": episode_id, "seed": seed, "workflow": workflow, "family": spec["family"], "primary_origin": "cross_app",
-        "instruction": instruction, "reference_code": reference, "owner": owner, "review_date": review_date, "distractors": distractors, "initial_content": initial, "expected_content": expected,
+        "instruction": instruction, "reference_code": reference, "owner": owner, "review_date": review_date, "location": location, "priority": priority, "distractors": distractors, "initial_content": initial, "expected_content": expected,
         "find_text": find_text, "replacement_text": replacement, "edits": edits,
         "leakage_group": f"{spec['family']}-seedgroup-{seed % 17}", "split_group": f"{spec['family']}-seed-{seed % 17}",
     }
