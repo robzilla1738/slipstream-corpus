@@ -378,7 +378,7 @@ def verify_native_ops(task, action, state, events, submission, focused_key=None)
     expected = observed = None; ok = False
     values = state.get("values") or {}
     if action["op"] == "press_key" and action.get("key") == "tab":
-        key = action["field"]; expected = {"focused": key}; observed = {"focused": focused_key}; ok = focused_key == key
+        key = action["field"]; expected = {"focused": key}; observed = {"focused": state.get("focused") or focused_key}; ok = observed == expected
     elif action.get("field") and action["op"] == "click" and action["control"] == action.get("field") and not action.get("value"):
         key = action["field"]; expected = {"focused": key}; observed = {"focused": state.get("focused")}; ok = observed == expected
     elif action.get("field") and action["op"] == "type":
@@ -449,21 +449,16 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
                 require_osascript('tell application "System Events" to key code 48', timeout=5)
             elif action.get("control"):
                 if action["op"] == "type":
-                    require_osascript('tell application "System Events" to tell process "NativeOps" to set focused of ' + control_map[action["control"]]["ax"] + ' to true', timeout=5)
+                    script = 'tell application "System Events"\ntell process "NativeOps"\nset focused of ' + control_map[action["control"]]["ax"] + ' to true\nend tell\nkeystroke ' + json.dumps(action["text"]) + '\nend tell'
+                    require_osascript(script, timeout=8)
                 else:
                     ax_click(control_map[action["control"]]["ax"])
-            if action["op"] == "type":
+            if action["op"] == "type" and not action.get("control"):
                 ax_type(action["text"])
             time.sleep(0.16)
             dispatch_ms = monotonic_ms() - dispatch_start
             state = read_state(state_dir); events = read_events(state_dir); submission = read_submission(state_dir)
             def current_focused_key():
-                if action["op"] == "press_key" and action.get("key") == "tab":
-                    try:
-                        if ax_eval("focused of " + control_map[action["control"]]["ax"]) == "true":
-                            return action["field"]
-                    except Exception:
-                        return None
                 return None
             check = verify_native_ops(task, action, state, events, submission, focused_key=current_focused_key())
             for _ in range(18):
