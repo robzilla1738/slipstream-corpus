@@ -49,14 +49,36 @@ def window_capture_info(owner):
     return None
 
 
+def fast_capture_binary():
+    helper = PROJECT_ROOT / "state" / "bin" / "capturewindow"
+    source = PROJECT_ROOT / "fixtures" / "native" / "capturewindow.swift"
+    try:
+        if source.exists() and (not helper.exists() or helper.stat().st_mtime < source.stat().st_mtime):
+            helper.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["/usr/bin/swiftc", str(source), "-o", str(helper)], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        return helper if helper.exists() else None
+    except Exception:
+        return None
+
+
 def capture_screen(episode_dir, episode_id, step, window_owner=None):
     out = episode_dir / "capture.png"
     window = window_capture_info(window_owner) if window_owner else None
-    cmd = ["/usr/sbin/screencapture", "-x"]
-    if window:
-        cmd.extend(["-l", window["window_id"]])
-    cmd.append(str(out))
-    subprocess.run(cmd, check=True, timeout=10)
+    fast = fast_capture_binary()
+    captured = False
+    if fast:
+        if window:
+            x, y, width, height = window["bounds"]
+        else:
+            x = y = width = height = 0
+        proc = subprocess.run([str(fast), str(x), str(y), str(width), str(height), str(out)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=8)
+        captured = proc.returncode == 0 and out.exists() and out.stat().st_size > 0
+    if not captured:
+        cmd = ["/usr/sbin/screencapture", "-x"]
+        if window:
+            cmd.extend(["-l", window["window_id"]])
+        cmd.append(str(out))
+        subprocess.run(cmd, check=True, timeout=10)
     data = out.read_bytes()
     out.unlink()
     try:
