@@ -210,6 +210,29 @@ class InvoiceWorkflowTests(unittest.TestCase):
         self.assertTrue(any(r["id"] == task["target"]["id"] for r in task["rows"]))
         self.assertNotEqual(task["cost_code"], "")
 
+class TrainingViewTests(unittest.TestCase):
+    def test_action_contract_roundtrip_and_rejection(self):
+        from action_contract import parse_action, roundtrip_action, serialize_action, ActionContractError
+        action = {"op": "click", "point": [10, 20], "box": [1, 2, 30, 40]}
+        self.assertTrue(roundtrip_action(action))
+        self.assertEqual(parse_action(serialize_action(action)), action)
+        with self.assertRaises(ActionContractError):
+            parse_action('{"op":"shell","command":"rm -rf /"}')
+
+    def test_training_views_do_not_duplicate_sequence_decisions(self):
+        from training_views import rows_for_view
+        obs = {"image": "data/blobs/x.webp", "image_sha256": "x", "size_px": [10, 10], "controls": [{"ref": "e1", "role": "button", "label": "Save", "box": [1, 1, 4, 4]}]}
+        rows = []
+        for step in (1, 2, 3):
+            rows.append({"decision_id": f"e-d{step}", "episode_id": "e", "step": step, "input": {"goal": "save", "recent": [], "observation": obs}, "target": {"op": "click", "point": [2, 2]}, "task": {"family": "controlled_web_x"}})
+        self.assertEqual(len(rows_for_view(rows, "vision")), 3)
+        self.assertEqual(len(rows_for_view(rows, "structured")), 3)
+        seq = rows_for_view(rows, "sequences")
+        self.assertEqual(len(seq), 1)
+        self.assertEqual(len(seq[0]["decision_ids"]), 3)
+        self.assertEqual(len(rows_for_view(rows, "recovery")), 0)
+
+
 class EvaluationHarnessTests(unittest.TestCase):
     def test_environment_backed_evaluator_accepts_reference_and_rejects_broken(self):
         from evalpack import generate_workflow_specs, runtime_self_test

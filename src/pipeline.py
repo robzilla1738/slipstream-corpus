@@ -763,6 +763,7 @@ def export_splits(out_root=None, shard_rows=5000):
         rows_by_split[meta["split"]].append({"canonical": rec, "decision_id": rec["decision_id"], "split": meta["split"], "grade": meta["grade"], "family": meta["family"], "primary_origin": meta["primary_origin"]})
     new_sums = []
     media_lines = []
+    new_view_records = []
     for split, rows in sorted(rows_by_split.items()):
         rows.sort(key=lambda r: r["decision_id"])
         split_dir = out_root / split
@@ -792,6 +793,11 @@ def export_splits(out_root=None, shard_rows=5000):
                 parquet_rel = str((split_dir / parquet_name).relative_to(out_root)); parquet_sha = sha256_file(split_dir / parquet_name)
             except Exception:
                 parquet_rel = None; parquet_sha = None
+            from training_views import write_training_view_shards
+            view_records = write_training_view_shards(out_root, split, shard_name, [x["canonical"] for x in part])
+            new_view_records.extend(view_records)
+            for view_rec in view_records:
+                new_sums.append(f"{view_rec['sha256']}  {view_rec['file']}")
             # Media are content-addressed immutable blobs. Hardlink once, then
             # record the source-validated digest without rereading every frame.
             for x in part:
@@ -840,6 +846,14 @@ def export_splits(out_root=None, shard_rows=5000):
     # shard count (hundreds at target scale), not row or frame count.
     manifest = {"schema_version": "slipstream.export_manifest.v2", "created_at": utc_now(), "splits": {}, "format": "immutable-jsonl-or-jsonl-gz+optional-parquet+portable-media", "scan_error_count": scan["error_count"], "incremental": True}
     shard_rows_db = conn.execute("SELECT * FROM export_shards ORDER BY split,shard_file").fetchall()
+    from training_views import collect_view_shard_records, ensure_view_exports, write_view_manifest
+    backfilled_views = ensure_view_exports(out_root, [dict(r) for r in shard_rows_db])
+    if backfilled_views:
+        with open(out_root / "SHA256SUMS", "a", encoding="utf-8") as fh:
+            fh.write("\n".join(f"{rec['sha256']}  {rec['file']}" for rec in backfilled_views) + "\n")
+    all_view_records = collect_view_shard_records(out_root)
+    curriculum_counts = {r["split"]: r["n"] for r in conn.execute("SELECT split,COUNT(*) n FROM exported_decisions GROUP BY split").fetchall()}
+    write_view_manifest(out_root, all_view_records, curriculum_counts=curriculum_counts)
     counts = conn.execute("SELECT split,COUNT(*) n FROM exported_decisions GROUP BY split").fetchall()
     row_counts = {r["split"]: r["n"] for r in counts}
     for split in sorted(row_counts):
@@ -863,7 +877,9 @@ def export_splits(out_root=None, shard_rows=5000):
         if backup.exists():
             shutil.rmtree(backup)
         out_root = final_out_root
-    return {"out_root": str(out_root.relative_to(PROJECT_ROOT)), "manifest": manifest, "new_rows": len(new_index_rows), "incremental": True, "staging_rebuild": staging_rebuild}
+    manifest["training_views"] = "views-manifest.json"
+    write_json_atomic(out_root / "manifest.json", manifest)
+    return {"out_root": str(out_root.relative_to(PROJECT_ROOT)), "manifest": manifest, "new_rows": len(new_index_rows), "incremental": True, "staging_rebuild": staging_rebuild, "view_rows": sum(r["rows"] for r in all_view_records)}
 
 
 def audit_corpus():

@@ -47,6 +47,14 @@ class SlipstreamDataset:
         for path in self.shard_paths(split, "jsonl"):
             yield from read_jsonl(path)
 
+    def view_paths(self, view="vision", split="train"):
+        root = self.root / "sft" / view / split
+        return sorted(root.glob("*.jsonl.gz")) + sorted(root.glob("*.jsonl"))
+
+    def iter_view(self, view="vision", split="train"):
+        for path in self.view_paths(view, split):
+            yield from read_jsonl(path)
+
     def image_path(self, rec):
         original = rec["input"]["observation"]["image"]
         mapped = self.media.get(original)
@@ -154,3 +162,34 @@ def verify_export(root, full=True):
             result["checks"]["portability_corruption_selftest"] = False
     result["pass"] = not result["errors"] and all(result["checks"].values())
     return result
+
+
+class SlipstreamSampler:
+    """Deterministic streaming sampler over exported training views.
+
+    Canonical decision IDs are deduplicated across all requested views by default,
+    so a decision present in vision, hybrid and structured form is not oversampled
+    merely because multiple views exist. Shard order is seeded; row order inside a
+    shard remains immutable for reproducibility.
+    """
+
+    def __init__(self, root, seed=0):
+        self.dataset = SlipstreamDataset(root)
+        self.seed = seed
+
+    def iter_rows(self, split="train", views=("vision",), shuffle=True, deduplicate=True):
+        import random
+        seen = set()
+        for view in views:
+            paths = self.dataset.view_paths(view, split)
+            if shuffle:
+                paths = list(paths)
+                random.Random((self.seed, view, split).__repr__()).shuffle(paths)
+            for path in paths:
+                for row in read_jsonl(path):
+                    decision_id = row.get("decision_id") or row.get("sequence_id")
+                    if deduplicate and decision_id in seen:
+                        continue
+                    if deduplicate:
+                        seen.add(decision_id)
+                    yield row
