@@ -116,31 +116,31 @@ def plan_next_jobs(conn):
     # small enough that failures and audits remain inspectable.
     if controlled_open and reg_n < FAMILY_CAPS["controlled_web_project_register"] and not has_open_job("collect_web"):
         episodes = 100
-        key = enqueue(conn, "collect_web", {"episodes": episodes, "start_seed": web_seed, "headless": True, "workers": 6, "planner_cycle": cycle}, priority=10)
+        key = enqueue(conn, "collect_web", {"episodes": episodes, "start_seed": web_seed, "headless": True, "workers": 4, "planner_cycle": cycle}, priority=10)
         planned.append({"job_type": "collect_web", "job_key": key, "episodes": episodes, "start_seed": web_seed})
         deps.append(key)
         web_seed += episodes * 17 + 1000
     if controlled_open and form_n < FAMILY_CAPS["controlled_web_change_order_form"] and not has_open_job("collect_web_form"):
         episodes = 75
-        key = enqueue(conn, "collect_web_form", {"episodes": episodes, "start_seed": form_seed, "headless": True, "workers": 6, "planner_cycle": cycle}, priority=11)
+        key = enqueue(conn, "collect_web_form", {"episodes": episodes, "start_seed": form_seed, "headless": True, "workers": 4, "planner_cycle": cycle}, priority=11)
         planned.append({"job_type": "collect_web_form", "job_key": key, "episodes": episodes, "start_seed": form_seed})
         deps.append(key)
         form_seed += episodes * 29 + 1000
     if controlled_open and grid_n < FAMILY_CAPS["controlled_web_rfi_grid"] and not has_open_job("collect_web_grid"):
         episodes = 60
-        key = enqueue(conn, "collect_web_grid", {"episodes": episodes, "start_seed": grid_seed, "headless": True, "workers": 6, "planner_cycle": cycle}, priority=12)
+        key = enqueue(conn, "collect_web_grid", {"episodes": episodes, "start_seed": grid_seed, "headless": True, "workers": 4, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "collect_web_grid", "job_key": key, "episodes": episodes, "start_seed": grid_seed})
         deps.append(key)
         grid_seed += episodes * 31 + 1000
     if controlled_open and recovery_n < FAMILY_CAPS["controlled_web_change_order_recovery"] and not has_open_job("collect_web_recovery"):
         episodes = 40
-        key = enqueue(conn, "collect_web_recovery", {"episodes": episodes, "start_seed": recovery_seed, "headless": True, "workers": 6, "planner_cycle": cycle}, priority=12)
+        key = enqueue(conn, "collect_web_recovery", {"episodes": episodes, "start_seed": recovery_seed, "headless": True, "workers": 4, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "collect_web_recovery", "job_key": key, "episodes": episodes, "start_seed": recovery_seed})
         deps.append(key)
         recovery_seed += episodes * 37 + 1000
     if controlled_open and invoice_n < FAMILY_CAPS["controlled_web_invoice_approval"] and not has_open_job("collect_web_invoice"):
         episodes = 50
-        key = enqueue(conn, "collect_web_invoice", {"episodes": episodes, "start_seed": invoice_seed, "headless": True, "workers": 6, "planner_cycle": cycle}, priority=12)
+        key = enqueue(conn, "collect_web_invoice", {"episodes": episodes, "start_seed": invoice_seed, "headless": True, "workers": 4, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "collect_web_invoice", "job_key": key, "episodes": episodes, "start_seed": invoice_seed})
         deps.append(key)
         invoice_seed += episodes * 41 + 1000
@@ -155,7 +155,7 @@ def plan_next_jobs(conn):
             continue
         episodes = 20
         start_seed = int(ops_seeds.get(workflow, 300000 + index * 100000))
-        key = enqueue(conn, "collect_web_ops", {"workflow": workflow, "episodes": episodes, "start_seed": start_seed, "headless": True, "workers": 6, "planner_cycle": cycle}, priority=12)
+        key = enqueue(conn, "collect_web_ops", {"workflow": workflow, "episodes": episodes, "start_seed": start_seed, "headless": True, "workers": 4, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "collect_web_ops", "workflow": workflow, "job_key": key, "episodes": episodes, "start_seed": start_seed})
         deps.append(key)
         ops_seeds[workflow] = start_seed + episodes * 43 + 1000
@@ -164,11 +164,11 @@ def plan_next_jobs(conn):
         planned.append({"job_type": "ingest_webchain", "job_key": key, "max_decisions": 100})
         deps.append(key)
     if gui360_n < FAMILY_CAPS["public_desktop_gui360_use"] and not has_open_job("ingest_gui360"):
-        key = enqueue(conn, "ingest_gui360", {"shard_count": 4, "workers": 8, "planner_cycle": cycle}, priority=12)
+        key = enqueue(conn, "ingest_gui360", {"shard_count": 4, "workers": 4, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "ingest_gui360", "job_key": key, "shard_count": 4})
         deps.append(key)
     if grounding_n < FAMILY_CAPS["public_desktop_gui360_grounding"] and not has_open_job("ingest_gui360_grounding"):
-        key = enqueue(conn, "ingest_gui360_grounding", {"shard_count": 2, "workers": 8, "planner_cycle": cycle}, priority=12)
+        key = enqueue(conn, "ingest_gui360_grounding", {"shard_count": 2, "workers": 4, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "ingest_gui360_grounding", "job_key": key, "shard_count": 2})
         deps.append(key)
 
