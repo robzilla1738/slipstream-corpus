@@ -241,6 +241,7 @@ def collect_web_episode(seed: int, headless=True, actor="scripted_expert", episo
             ]
             export_info = {"row_ids": None}
             recent = []
+            outcomes = []
             for step, action in enumerate(planned, 1):
                 obs, mapping = capture_observation(page, episode_dir, episode_id, step, rng, viewport)
                 if action["op"] in ("select", "click") and action["control"] not in mapping:
@@ -282,16 +283,8 @@ def collect_web_episode(seed: int, headless=True, actor="scripted_expert", episo
                     "input": {
                         "goal": task["instruction"],
                         "recent": recent[-4:],
-                        "observation": {
-                            "frame_id": obs["frame_id"],
-                            "image": obs["image"],
-                            "image_sha256": obs["image_sha256"],
-                            "size_px": obs["size_px"],
-                            "pixel_density": obs["pixel_density"],
-                            "coordinate_space": obs["coordinate_space"],
-                            "controls": obs["controls"],
-                            "capture_monotonic_ms": obs["capture_monotonic_ms"],
-                        },
+                        "observation": {k: obs[k] for k in ("frame_id", "image", "image_sha256", "size_px", "pixel_density", "coordinate_space", "controls", "capture_monotonic_ms", "cursor", "held_modifiers", "frame_state", "frame_state_reason")},
+                        "execution_feedback": execution_feedback(outcomes),
                     },
                     "target": target_repr,
                     "provenance": {
@@ -334,6 +327,7 @@ def collect_web_episode(seed: int, headless=True, actor="scripted_expert", episo
                     },
                 }
                 decisions.append(record)
+                outcomes.append(step_outcome(step, target_repr, check["step_verified"], dispatch_ms=dispatch_ms))
                 recent.append({k: v for k, v in target_repr.items() if k in ("op", "ref", "value", "result")})
                 timings["actions"].append({"step": step, "op": action["op"], "dispatch_ms": dispatch_ms})
                 if not check["step_verified"]:

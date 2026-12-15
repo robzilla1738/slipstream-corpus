@@ -4,6 +4,7 @@ import traceback
 
 from fixture_server import FixtureState, start_server
 from formcollect import form_state, form_verify, generate_form_task, read_submission
+from feedback import execution_feedback, step_outcome
 from util import DATA_ROOT, PROJECT_ROOT, monotonic_ms, sha256_bytes, stable_hash, utc_now, write_bytes_atomic, write_json_atomic
 from webcollect import capture_observation, chrome_executable
 
@@ -106,6 +107,7 @@ def collect_recovery_episode(seed, headless=True, actor="scripted_expert", episo
             page.goto(f"http://127.0.0.1:{port}/form?episode={episode_id}", wait_until="networkidle")
             planned = recovery_actions(task)
             submission = None; recent = []
+            outcomes = []
             for step, action in enumerate(planned, 1):
                 obs, mapping = capture_observation(page, episode_dir, episode_id, step, rng, viewport)
                 if action["op"] in ("select", "type", "click") and action["control"] not in mapping:
@@ -136,7 +138,7 @@ def collect_recovery_episode(seed, headless=True, actor="scripted_expert", episo
                 target.pop("control", None); target.pop("state_key", None)
                 rec = {
                     "schema_version": "slipstream.decision.v1", "decision_id": f"{episode_id}-d{step:02d}", "episode_id": episode_id, "step": step,
-                    "input": {"goal": task["instruction"], "recent": recent[-4:], "observation": {k: obs[k] for k in ("frame_id", "image", "image_sha256", "size_px", "pixel_density", "coordinate_space", "controls", "capture_monotonic_ms")}},
+                    "input": {"goal": task["instruction"], "recent": recent[-4:], "observation": {k: obs[k] for k in ("frame_id", "image", "image_sha256", "size_px", "pixel_density", "coordinate_space", "controls", "capture_monotonic_ms", "cursor", "held_modifiers", "frame_state", "frame_state_reason")}, "execution_feedback": execution_feedback(outcomes)},
                     "target": target,
                     "provenance": {"source_id": "generated:web_change_order_recovery_fixture", "source_revision": "web_change_order_recovery.v1", "primary_origin": "controlled_web", "actor": actor, "synthetic": True, "human_demonstration": False, "permission": "original_generated_fixture", "correction_type": task["disturbance"]},
                     "task": {"family": task["family"], "seed": seed, "leakage_group": task["leakage_group"], "split_group": task["split_group"], "instruction_revision": 1, "correction_type": task["disturbance"]},
@@ -144,6 +146,7 @@ def collect_recovery_episode(seed, headless=True, actor="scripted_expert", episo
                     "dedup": {"key": stable_hash({"family": task["family"], "goal": task["instruction"], "frame": obs["image_sha256"], "target": target, "step": step})},
                 }
                 decisions.append(rec)
+                outcomes.append(step_outcome(step, target, check["step_verified"], dispatch_ms=dispatch_ms))
                 recent.append({k: v for k, v in target.items() if k in ("op", "ref", "value", "text", "result")})
                 timings["actions"].append({"step": step, "op": action["op"], "dispatch_ms": dispatch_ms})
                 if not check["step_verified"]: break

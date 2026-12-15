@@ -138,7 +138,8 @@ func walk(_ element: AXUIElement, depth: Int, parentGroup: String?, path: String
     }
     let disclosing = boolAttribute(element, "AXDisclosing")
     let expanded = boolAttribute(element, "AXExpanded")
-    let collapsed = (disclosing == false || expanded == false) ? true : nil
+    let collapsible = ["disclosure_triangle", "outline", "row", "group", "details"].contains(role) || subrole == "disclosure_triangle"
+    let collapsed = collapsible && (disclosing == false || expanded == false) ? true : nil
     let actions = actionsOf(element)
     let childCount = childrenOf(element).count
     let isGroup = ["group", "scroll_area", "split_group", "toolbar", "window", "sheet", "dialog", "outline", "table"].contains(role)

@@ -3,6 +3,7 @@ import random
 import traceback
 
 from fixture_server import TRADES, FixtureState, start_server
+from feedback import execution_feedback, step_outcome
 from util import DATA_ROOT, monotonic_ms, sha256_bytes, stable_hash, utc_now, write_bytes_atomic, write_json_atomic
 from webcollect import capture_observation, chrome_executable
 
@@ -101,6 +102,7 @@ def collect_grid_episode(seed, headless=True, actor="scripted_expert", episode_i
                 {"op": "report_result", "result": "saved"},
             ]
             recent = []
+            outcomes = []
             for step, action in enumerate(planned, 1):
                 obs, mapping = capture_observation(page, episode_dir, episode_id, step, rng, viewport)
                 if action["op"] in ("type", "select", "click") and action["control"] not in mapping:
@@ -124,14 +126,14 @@ def collect_grid_episode(seed, headless=True, actor="scripted_expert", episode_i
                 target.pop("control", None)
                 rec = {
                     "schema_version": "slipstream.decision.v1", "decision_id": f"{episode_id}-d{step:02d}", "episode_id": episode_id, "step": step,
-                    "input": {"goal": task["instruction"], "recent": recent[-4:], "observation": {k: obs[k] for k in ("frame_id", "image", "image_sha256", "size_px", "pixel_density", "coordinate_space", "controls", "capture_monotonic_ms")}},
+                    "input": {"goal": task["instruction"], "recent": recent[-4:], "observation": {k: obs[k] for k in ("frame_id", "image", "image_sha256", "size_px", "pixel_density", "coordinate_space", "controls", "capture_monotonic_ms", "cursor", "held_modifiers", "frame_state", "frame_state_reason")}, "execution_feedback": execution_feedback(outcomes)},
                     "target": target,
                     "provenance": {"source_id": "generated:web_rfi_grid_fixture", "source_revision": "web_rfi_grid.v1", "primary_origin": "controlled_web", "actor": actor, "synthetic": True, "human_demonstration": False, "permission": "original_generated_fixture"},
                     "task": {"family": task["family"], "seed": seed, "leakage_group": task["leakage_group"], "split_group": task["split_group"], "instruction_revision": 1},
                     "audit_only": {"pre_frame": obs["frame_id"], "post_frame": None, "check": check["check"], "expected": check["expected"], "observed": check["observed"], "invariants": check["invariants"], "step_verified": check["step_verified"], "episode_verified": None, "grade": "A" if check["step_verified"] else "C", "timings": {"dispatch_ms": dispatch_ms}, "save_sha256": sha256_bytes(json.dumps(save, sort_keys=True).encode()) if save else None},
                     "dedup": {"key": stable_hash({"family": task["family"], "goal": task["instruction"], "frame": obs["image_sha256"], "target": target, "step": step})},
                 }
-                decisions.append(rec); recent.append({k: v for k, v in target.items() if k in ("op", "ref", "value", "text", "result")})
+                decisions.append(rec); outcomes.append(step_outcome(step, target, check["step_verified"], dispatch_ms=dispatch_ms)); recent.append({k: v for k, v in target.items() if k in ("op", "ref", "value", "text", "result")})
                 timings["actions"].append({"step": step, "op": action["op"], "dispatch_ms": dispatch_ms})
                 if not check["step_verified"]: break
             final_ok = len(decisions) == len(planned) and all(d["audit_only"]["step_verified"] for d in decisions)
