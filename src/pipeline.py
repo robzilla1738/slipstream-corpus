@@ -330,7 +330,7 @@ def scan_and_index(conn=None, full=False):
                 # moves rows to holdout and invalidates the export rebuild in a
                 # loop that never converges while collection continues.
                 prior = conn.execute(
-                    "SELECT split FROM decisions_index WHERE (frame_hash=? AND frame_hash!='') OR (goal_hash=? AND goal_hash!='') LIMIT 1",
+                    "SELECT split FROM decisions_index WHERE export_eligible=1 AND ((frame_hash=? AND frame_hash!='') OR (goal_hash=? AND goal_hash!='')) LIMIT 1",
                     (frame_hash or "", goal_hash or ""),
                 ).fetchone()
                 if prior:
