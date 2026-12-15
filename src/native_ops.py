@@ -146,7 +146,8 @@ def expansion_native_entry(title, submit, noun, prefix, decision_label, options,
     if extra:
         ekey, elabel, etype, *rest = extra
         fields.append(fld(ekey, elabel, etype, rest[0] if rest else None))
-        extra_sentence = f" Enter {elabel.lower()} as {{{ekey}}}."
+        verb = "Set" if etype == "radio" else "Enter"
+        extra_sentence = f" {verb} {elabel.lower()} to {{{ekey}}}." if etype == "radio" else f" {verb} {elabel.lower()} as {{{ekey}}}."
     fields.extend([
         fld("decision", decision_label, "radio", options),
         fld("verified", checkbox_label, "checkbox"),
@@ -199,6 +200,15 @@ EXPANSION_WORKFLOWS = [
     ("native_nonconformance_disposition", "Native Nonconformance Disposition", "Record disposition", "nonconformance disposition", "ND", "Disposition", ["Use as-is", "Rework", "Scrap"], "Engineering approved", ("quantity", "Affected quantity", "text")),
     ("native_calibration_due_review", "Native Calibration Due Review", "Schedule calibration", "calibration due review", "CD", "Calibration priority", ["Routine", "Due", "Overdue"], "Certificate verified", ("equipment", "Instrument", "text")),
 ]
+
+try:
+    from opscollect import DOMAIN_EXPANSION_ROWS
+    for domain_slug, title, noun, prefix, decision_label, decision_options, checkbox_label, extra in DOMAIN_EXPANSION_ROWS:
+        native_extra = (extra[0], extra[1], "radio", extra[3]) if extra[2] in ("select", "radio") and extra[3] else (extra[0], extra[1], "text")
+        EXPANSION_WORKFLOWS.append(("native_" + domain_slug, "Native " + title, "Record " + noun, noun, prefix, decision_label, decision_options, checkbox_label, native_extra))
+except Exception:
+    pass
+
 for key, title, submit, noun, prefix, decision_label, options, checkbox_label, extra in EXPANSION_WORKFLOWS:
     EXTRA_WORKFLOWS[key] = expansion_native_entry(title, submit, noun, prefix, decision_label, options, checkbox_label, extra)
 WORKFLOWS.update(EXTRA_WORKFLOWS)
