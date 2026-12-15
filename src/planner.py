@@ -15,6 +15,16 @@ FAMILY_CAPS = {
     "controlled_web_rfi_grid": 5000,
     "controlled_web_change_order_recovery": 10000,
     "controlled_web_invoice_approval": 15000,
+    "controlled_web_crew_timesheet": 12000,
+    "controlled_web_contract_renewal": 12000,
+    "controlled_web_quality_inspection": 12000,
+    "controlled_web_access_review": 12000,
+    "controlled_web_equipment_checkout": 12000,
+    "controlled_web_inventory_reconciliation": 12000,
+    "controlled_web_purchase_requisition": 12000,
+    "controlled_web_budget_transfer": 12000,
+    "controlled_web_safety_incident_report": 12000,
+    "controlled_web_maintenance_schedule": 12000,
     "public_web_trace": 60000,
     "public_desktop_gui360_use": 100000,
     "public_desktop_gui360_grounding": 40000,
@@ -44,6 +54,7 @@ def plan_next_jobs(conn):
     grid_seed = int(state.get("next_grid_seed", 70000))
     recovery_seed = int(state.get("next_recovery_seed", 140000))
     invoice_seed = int(state.get("next_invoice_seed", 200000))
+    ops_seeds = dict(state.get("next_ops_seeds") or {})
     native_seed = int(state.get("next_native_seed", 90000))
     finder_seed = int(state.get("next_finder_seed", 120000))
     cross_seed = int(state.get("next_cross_seed", 100000))
@@ -96,6 +107,21 @@ def plan_next_jobs(conn):
         planned.append({"job_type": "collect_web_invoice", "job_key": key, "episodes": episodes, "start_seed": invoice_seed})
         deps.append(key)
         invoice_seed += episodes * 41 + 1000
+    try:
+        import opscollect
+        ops_workflows = list(opscollect.SPECS)
+    except Exception:
+        ops_workflows = []
+    for index, workflow in enumerate(ops_workflows):
+        family = "controlled_web_" + workflow
+        if counts.get(family, 0) >= FAMILY_CAPS.get(family, 0):
+            continue
+        episodes = 20
+        start_seed = int(ops_seeds.get(workflow, 300000 + index * 100000))
+        key = enqueue(conn, "collect_web_ops", {"workflow": workflow, "episodes": episodes, "start_seed": start_seed, "headless": True, "workers": 6, "planner_cycle": cycle}, priority=12)
+        planned.append({"job_type": "collect_web_ops", "workflow": workflow, "job_key": key, "episodes": episodes, "start_seed": start_seed})
+        deps.append(key)
+        ops_seeds[workflow] = start_seed + episodes * 43 + 1000
     if public_n < FAMILY_CAPS["public_web_trace"]:
         key = enqueue(conn, "ingest_webchain", {"max_windows": 20, "max_decisions": 100, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "ingest_webchain", "job_key": key, "max_decisions": 100})
@@ -172,6 +198,7 @@ def plan_next_jobs(conn):
         "next_cross_seed": cross_seed,
         "next_recovery_seed": recovery_seed,
         "next_invoice_seed": invoice_seed,
+        "next_ops_seeds": ops_seeds,
         "next_workbench_seed": workbench_seed,
         "updated_at": utc_now(),
         "last_counts": counts,

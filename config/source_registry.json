@@ -84,6 +84,17 @@
       "revision": "web_invoice.v1",
       "source_id": "generated:web_invoice_fixture",
       "source_split": "generated"
+    },
+    {
+      "allowed_use": "training",
+      "canonical_url": "local:src/ops_fixture.py",
+      "license": "original generated synthetic fixture",
+      "notes": "Synthetic operations workflow console with distinct maintenance, safety, budget, purchasing, inventory, equipment, access, quality, contract, and timesheet workflows; no upstream material or owner data.",
+      "retrieval_date": "2026-12-15",
+      "review_decision": "admit_generated",
+      "revision": "web_ops.v1",
+      "source_id": "generated:web_ops_fixture",
+      "source_split": "generated"
     }
   ],
   "updated_at": "2026-12-15T07:35:00Z"

@@ -209,3 +209,15 @@ class InvoiceWorkflowTests(unittest.TestCase):
         self.assertIn(task["vendor"], task["instruction"])
         self.assertTrue(any(r["id"] == task["target"]["id"] for r in task["rows"]))
         self.assertNotEqual(task["cost_code"], "")
+
+class OpsWorkflowTests(unittest.TestCase):
+    def test_all_ops_workflows_have_valid_actions(self):
+        from opscollect import SPECS, generate_ops_task, planned_ops_actions
+        self.assertGreaterEqual(len(SPECS), 10)
+        for index, workflow in enumerate(SPECS):
+            task = generate_ops_task(workflow, 300000 + index)
+            actions = planned_ops_actions(task)
+            self.assertEqual(actions[-1]["op"], "report_result")
+            self.assertGreaterEqual(len(actions), 6)
+            self.assertEqual(task["spec_public"]["key"], workflow)
+            self.assertIn(task["family"], "controlled_web_" + workflow)

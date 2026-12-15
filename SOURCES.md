@@ -52,3 +52,12 @@ Publisher-described noncommercial terms. Excluded unless separate permission is 
 - Use: grade-A generated controlled-web invoice review/approval workflows
 - Modifications: synthetic vendors/invoices only; independent server-side approval payload verification
 - Attribution: Slipstream generated fixture
+
+### generated:web_ops_fixture
+
+- Revision: `web_ops.v1`
+- License evidence inspected: original generated fixture in this repository
+- Adapter/collector: `src/ops_fixture.py`, `src/opscollect.py`
+- Use: grade-A generated controlled-web operations workflows covering maintenance scheduling, safety incident intake, budget transfer, purchase requisition wizard, inventory reconciliation, equipment checkout, access recertification, quality inspection, contract renewal, and crew timesheet entry
+- Modifications: synthetic business data only; independent server-side receipt verification; workflow-specific caps prevent dominance
+- Attribution: Slipstream generated fixture

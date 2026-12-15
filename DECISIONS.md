@@ -44,3 +44,7 @@
 - `controlled_web_invoice_approval` is admitted as a distinct generated grade-A controlled-web workflow involving vendor filtering, invoice search/selection, coding, tax entry, verification, approval, and confirmation.
 - Coverage fields are indexed at decision granularity in SQLite (operation, template, app family, skill, difficulty, target size, modality, history length, loading behavior, correction type, language). Quality aggregation now uses SQL instead of rereading every episode on each audit; final release gates require at least 200 effective independent workflows and no more than 50% concentration in the top ten templates.
 - `.metadata_never_index` is part of the project checkout so macOS Spotlight does not waste CPU indexing generated corpus artifacts.
+
+## 2026-12-15 — First controlled operations template family expansion
+
+- Ten substantively distinct generated controlled-web operations workflows are admitted: maintenance scheduling, safety incident intake, budget transfer, multistep purchase requisition, inventory reconciliation, equipment checkout, access recertification, quality inspection, contract renewal, and crew timesheet entry. They share capture/verification infrastructure but have different business objects, control sequences, layouts, table/wizard behavior, and verification payloads. Each is separately capped so no family can silently dominate coverage.

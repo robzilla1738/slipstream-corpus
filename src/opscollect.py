@@ -1,0 +1,319 @@
+import json
+import random
+import traceback
+
+from fixture_server import FixtureState, start_server
+from util import DATA_ROOT, PROJECT_ROOT, monotonic_ms, sha256_bytes, stable_hash, utc_now, write_bytes_atomic, write_json_atomic
+from webcollect import capture_observation, chrome_executable
+
+ASSETS = ["Pump P-101", "Air handler AHU-4", "Generator G-2", "Boiler B-7", "Lift L-12", "Compressor C-3"]
+TECHS = ["A. Rivera", "M. Chen", "S. Patel", "J. Okafor", "L. Brooks"]
+LOCATIONS = ["Level B1", "Level 1", "Level 2", "Roof", "Yard", "Warehouse"]
+SUPERVISORS = ["R. Kim", "D. Alvarez", "P. Morgan", "T. Nguyen"]
+ACCOUNTS = ["100-Operations", "210-Capital", "305-Maintenance", "420-Project", "510-Contingency"]
+VENDORS = ["Northstar Electric", "Beacon Plumbing", "Summit HVAC", "Ironclad Supply", "Canyon Materials"]
+EMPLOYEES = ["E. Brooks", "J. Smith", "N. Garcia", "R. Patel", "S. Wong"]
+COST_CODES = ["01-120", "03-310", "05-540", "09-910", "26-020"]
+
+
+def slug(value):
+    return "".join(c.lower() if c.isalnum() else "-" for c in str(value)).strip("-")
+
+
+def field(key, label, typ, options=None, page=1, input_type=None, optional=False):
+    return {"key": key, "label": label, "type": typ, "options": options or [], "page": page, "input_type": input_type, "optional": optional}
+
+
+SPECS = {
+    "maintenance_schedule": {
+        "title": "Preventive Maintenance Scheduler", "subtitle": "Create a synthetic recurring asset maintenance window", "submit_label": "Create schedule", "success_label": "Schedule created", "modal_title": "Confirm maintenance schedule",
+        "fields": [field("asset", "Asset", "select", ASSETS), field("priority", "Priority", "radio", ["Routine", "Urgent", "Critical"]), field("date", "Start date", "input", input_type="date"), field("recurrence", "Recurrence", "select", ["Weekly", "Monthly", "Quarterly"]), field("technician", "Technician", "select", TECHS), field("notes", "Access notes", "textarea")],
+    },
+    "safety_incident_report": {
+        "title": "Safety Incident Intake", "subtitle": "Report a synthetic jobsite safety observation", "submit_label": "Submit report", "success_label": "Report submitted", "modal_title": "Confirm incident report",
+        "fields": [field("severity", "Severity", "radio", ["Observation", "Near miss", "Recordable"]), field("location", "Location", "select", LOCATIONS), field("date", "Incident date", "input", input_type="date"), field("supervisor", "Notify supervisor", "select", SUPERVISORS), field("description", "What happened", "textarea"), field("corrective_action", "Immediate corrective action", "textarea")],
+    },
+    "budget_transfer": {
+        "title": "Budget Transfer Approval", "subtitle": "Move synthetic budget between cost accounts", "submit_label": "Approve transfer", "success_label": "Transfer approved", "modal_title": "Confirm budget transfer",
+        "fields": [field("from_account", "From account", "select", ACCOUNTS), field("to_account", "To account", "select", ACCOUNTS), field("amount", "Amount", "input", input_type="number"), field("effective_date", "Effective date", "input", input_type="date"), field("justification", "Justification", "textarea")],
+    },
+    "purchase_requisition": {
+        "title": "Purchase Requisition Wizard", "subtitle": "Request synthetic materials through a multistep approval flow", "submit_label": "Submit requisition", "success_label": "Requisition submitted", "modal_title": "Confirm requisition", "wizard": True, "page_titles": ["Vendor and item", "Quantity and budget", "Timing and justification"],
+        "fields": [field("vendor", "Vendor", "select", VENDORS, page=1), field("item", "Item description", "textarea", page=1), field("quantity", "Quantity", "input", page=2, input_type="number"), field("unit_cost", "Estimated unit cost", "input", page=2, input_type="number"), field("account", "Budget account", "select", ACCOUNTS, page=2), field("urgency", "Urgency", "radio", ["Standard", "Expedite", "Emergency"], page=3), field("needed_date", "Needed date", "input", page=3, input_type="date"), field("justification", "Business justification", "textarea", page=3)],
+    },
+    "inventory_reconciliation": {
+        "title": "Inventory Reconciliation", "subtitle": "Correct synthetic stock counts after a physical inventory", "submit_label": "Save reconciliation", "success_label": "Reconciliation saved", "modal_title": "Confirm inventory correction", "table": {"label": "Inventory items", "columns": ["ID", "Item", "Location", "Expected"]},
+        "fields": [field("counted_qty", "Counted quantity", "input", input_type="number"), field("variance_reason", "Variance reason", "select", ["Miscount", "Damage", "Transfer not posted", "Unit conversion"]), field("notes", "Reconciliation notes", "textarea")],
+    },
+    "equipment_checkout": {
+        "title": "Equipment Checkout", "subtitle": "Check out synthetic tools and equipment", "submit_label": "Confirm checkout", "success_label": "Checkout recorded", "modal_title": "Confirm equipment checkout", "table": {"label": "Equipment", "columns": ["ID", "Equipment", "Location", "Status"]},
+        "fields": [field("borrower", "Borrower", "select", EMPLOYEES), field("checkout_date", "Checkout date", "input", input_type="date"), field("return_date", "Return date", "input", input_type="date"), field("condition", "Condition", "radio", ["Good", "Worn", "Needs inspection"])],
+    },
+    "access_review": {
+        "title": "Access Recertification", "subtitle": "Review synthetic system access assignments", "submit_label": "Record review", "success_label": "Review recorded", "modal_title": "Confirm access review", "table": {"label": "User access", "columns": ["ID", "User", "Role", "Last login"]},
+        "fields": [field("access_level", "Recertified access", "select", ["Remove", "Read only", "Editor", "Administrator"]), field("decision", "Decision", "radio", ["Approve", "Modify", "Revoke"]), field("review_date", "Review date", "input", input_type="date"), field("notes", "Review notes", "textarea")],
+    },
+    "quality_inspection": {
+        "title": "Quality Inspection Checklist", "subtitle": "Complete a synthetic installation quality inspection", "submit_label": "Submit inspection", "success_label": "Inspection submitted", "modal_title": "Confirm inspection",
+        "fields": [field("area", "Inspection area", "select", LOCATIONS), field("measurements_checked", "Measurements checked", "checkbox"), field("photos_attached", "Photos attached", "checkbox"), field("result", "Result", "radio", ["Pass", "Pass with notes", "Fail"]), field("deficiency_notes", "Deficiency or follow-up notes", "textarea")],
+    },
+    "contract_renewal": {
+        "title": "Contract Renewal Review", "subtitle": "Renew synthetic service agreements", "submit_label": "Approve renewal", "success_label": "Renewal approved", "modal_title": "Confirm contract renewal", "table": {"label": "Contracts", "columns": ["ID", "Vendor", "Expires", "Value"]},
+        "fields": [field("term", "Renewal term", "select", ["6 months", "12 months", "24 months"]), field("value", "Renewal value", "input", input_type="number"), field("notice_date", "Notice date", "input", input_type="date"), field("auto_renew", "Allow automatic renewal", "checkbox")],
+    },
+    "crew_timesheet": {
+        "title": "Crew Timesheet Entry", "subtitle": "Enter synthetic crew time for payroll review", "submit_label": "Submit timesheet", "success_label": "Timesheet submitted", "modal_title": "Confirm timesheet",
+        "fields": [field("employee", "Employee", "select", EMPLOYEES), field("week_start", "Week start", "input", input_type="date"), field("regular_hours", "Regular hours", "input", input_type="number"), field("overtime_hours", "Overtime hours", "input", input_type="number"), field("cost_code", "Cost code", "select", COST_CODES), field("overtime_reason", "Overtime reason", "textarea")],
+    },
+}
+
+
+def make_rows(kind, seed):
+    rng = random.Random(seed + 991)
+    rows = []
+    if kind == "inventory_reconciliation":
+        items = ["copper fittings", "anchor bolts", "filter media", "junction boxes", "sealant tubes", "valve kits"]
+        for i in range(14):
+            rows.append({"id": f"IT-{100 + ((seed + i * 17) % 850)}", "Item": items[(seed + i) % len(items)], "Location": LOCATIONS[(seed + i) % len(LOCATIONS)], "Expected": str(20 + (seed * 3 + i * 11) % 180)})
+    elif kind == "equipment_checkout":
+        items = ["rotary laser", "torque wrench", "ladder", "core drill", "inspection camera", "tile saw"]
+        for i in range(12):
+            rows.append({"id": f"EQ-{200 + ((seed + i * 19) % 760)}", "Equipment": items[(seed + i) % len(items)], "Location": LOCATIONS[(seed + i) % len(LOCATIONS)], "Status": "Available" if i % 4 else "Reserved"})
+    elif kind == "access_review":
+        for i in range(12):
+            rows.append({"id": f"USR-{300 + ((seed + i * 13) % 650)}", "User": EMPLOYEES[(seed + i) % len(EMPLOYEES)], "Role": ["Viewer", "Editor", "Approver", "Administrator"][(seed + i) % 4], "Last login": f"2026-{1 + (seed+i)%12:02d}-{1+(seed*2+i)%28:02d}"})
+    elif kind == "contract_renewal":
+        for i in range(10):
+            rows.append({"id": f"CT-{400 + ((seed + i * 23) % 550)}", "Vendor": VENDORS[(seed + i) % len(VENDORS)], "Expires": f"2026-{1 + (seed+i)%12:02d}-{1+(seed*5+i)%28:02d}", "Value": f"${12000+(seed*7+i*3900)%88000:,}"})
+    return rows
+
+
+def generate_ops_task(workflow, seed, episode_id=None):
+    rng = random.Random(seed + len(workflow))
+    spec = json.loads(json.dumps(SPECS[workflow]))
+    spec["key"] = workflow
+    episode_id = episode_id or f"webops-{workflow.replace('_','')}-{seed:08x}"
+    date = f"2026-{1 + seed % 12:02d}-{1 + (seed * 7) % 28:02d}"
+    later = f"2026-{1 + (seed + 2) % 12:02d}-{1 + (seed * 5 + 4) % 28:02d}"
+    rows = make_rows(workflow, seed)
+    row = rows[(seed * 7) % len(rows)] if rows else None
+    v = {}
+    if workflow == "maintenance_schedule":
+        v = {"asset": ASSETS[(seed+1)%len(ASSETS)], "priority": ["Routine", "Urgent", "Critical"][(seed//3)%3], "date": date, "recurrence": ["Weekly", "Monthly", "Quarterly"][(seed//5)%3], "technician": TECHS[(seed+2)%len(TECHS)], "notes": rng.choice(["Coordinate roof access with security.", "Shut down only after production approval.", "Use lockout tagout before inspection."])}
+        instruction = f"Create a {v['recurrence'].lower()} maintenance window for {v['asset']} on {v['date']}. Assign {v['technician']}, set {v['priority'].lower()} priority, and include the access note: {v['notes']}"
+    elif workflow == "safety_incident_report":
+        v = {"severity": ["Observation", "Near miss", "Recordable"][(seed//4)%3], "location": LOCATIONS[(seed+2)%len(LOCATIONS)], "date": date, "supervisor": SUPERVISORS[(seed+1)%len(SUPERVISORS)], "description": rng.choice(["A cord created a trip hazard near the lift lobby.", "A panel edge was left unguarded during installation.", "Dust control was missing around a cutting station."]), "corrective_action": rng.choice(["Barricaded the area and notified the crew lead.", "Rerouted the cord and added a cover ramp.", "Stopped work until a guard was installed."])}
+        instruction = f"Submit a {v['severity'].lower()} safety incident for {v['location']} dated {v['date']}. Notify {v['supervisor']}, describe it as: {v['description']} Corrective action: {v['corrective_action']}"
+    elif workflow == "budget_transfer":
+        from_account = ACCOUNTS[(seed+1)%len(ACCOUNTS)]; to_account = ACCOUNTS[(seed+3)%len(ACCOUNTS)]
+        if to_account == from_account: to_account = ACCOUNTS[(seed+4)%len(ACCOUNTS)]
+        v = {"from_account": from_account, "to_account": to_account, "amount": str(500+(seed*37)%45000), "effective_date": date, "justification": rng.choice(["Cover approved scope transfer.", "Align budget with revised procurement plan.", "Move unused contingency to active work package."])}
+        instruction = f"Approve a budget transfer of ${v['amount']} from {from_account} to {to_account}, effective {date}. Justification: {v['justification']}"
+    elif workflow == "purchase_requisition":
+        v = {"vendor": VENDORS[(seed+2)%len(VENDORS)], "item": rng.choice(["fire-rated access panels", "copper pipe insulation", "LED fixture retrofit kits", "high-efficiency filters"]), "quantity": str(2+(seed*3)%80), "unit_cost": str(25+(seed*11)%900), "account": ACCOUNTS[(seed+4)%len(ACCOUNTS)], "urgency": ["Standard", "Expedite", "Emergency"][(seed//5)%3], "needed_date": date, "justification": rng.choice(["Required for approved phase two work.", "Replenishes critical attic stock.", "Supports the owner-directed acceleration."])}
+        instruction = f"Submit a requisition to {v['vendor']} for {v['quantity']} units of {v['item']} at ${v['unit_cost']} each. Charge {v['account']}, mark {v['urgency'].lower()}, needed by {date}. Justification: {v['justification']}"
+    elif workflow == "inventory_reconciliation":
+        v = {"counted_qty": str(5+(seed*7)%150), "variance_reason": ["Miscount", "Damage", "Transfer not posted", "Unit conversion"][(seed//3)%4], "notes": rng.choice(["Physical count verified by two people.", "Damaged units segregated for review.", "Transfer ticket located after cutoff."])}
+        instruction = f"Reconcile inventory item {row['id']} ({row['Item']}) to counted quantity {v['counted_qty']} with reason {v['variance_reason']}. Notes: {v['notes']}"
+    elif workflow == "equipment_checkout":
+        v = {"borrower": EMPLOYEES[(seed+2)%len(EMPLOYEES)], "checkout_date": date, "return_date": later, "condition": ["Good", "Worn", "Needs inspection"][(seed//4)%3]}
+        instruction = f"Check out equipment {row['id']} ({row['Equipment']}) to {v['borrower']} from {date} to {later}; record condition {v['condition'].lower()}."
+    elif workflow == "access_review":
+        v = {"access_level": ["Remove", "Read only", "Editor", "Administrator"][(seed+1)%4], "decision": ["Approve", "Modify", "Revoke"][(seed//3)%3], "review_date": date, "notes": rng.choice(["Access matches current project assignment.", "Reduced privileges after role change.", "No longer requires project system access."])}
+        instruction = f"Recertify user access row {row['id']} for {row['User']}: decision {v['decision'].lower()}, access {v['access_level'].lower()}, review date {date}. Notes: {v['notes']}"
+    elif workflow == "quality_inspection":
+        v = {"area": LOCATIONS[(seed+3)%len(LOCATIONS)], "measurements_checked": True, "photos_attached": True, "result": ["Pass", "Pass with notes", "Fail"][(seed//5)%3], "deficiency_notes": rng.choice(["No open deficiencies observed.", "Sealant touch-up required at two joints.", "Fastener spacing requires correction."])}
+        instruction = f"Submit a quality inspection for {v['area']}; check measurements and photos, record result {v['result'].lower()}, with notes: {v['deficiency_notes']}"
+    elif workflow == "contract_renewal":
+        v = {"term": ["6 months", "12 months", "24 months"][(seed//4)%3], "value": str(8000+(seed*29)%92000), "notice_date": date, "auto_renew": True}
+        instruction = f"Approve renewal of contract {row['id']} with {row['Vendor']} for {v['term']} at ${v['value']}; notice date {date}, and enable automatic renewal."
+    elif workflow == "crew_timesheet":
+        v = {"employee": EMPLOYEES[(seed+1)%len(EMPLOYEES)], "week_start": date, "regular_hours": str(32+(seed*3)%10), "overtime_hours": str(1+(seed*2)%9), "cost_code": COST_CODES[(seed+2)%len(COST_CODES)], "overtime_reason": rng.choice(["Weather recovery schedule", "Owner-requested acceleration", "Critical path coordination"])}
+        instruction = f"Submit timesheet for {v['employee']} starting {date}: {v['regular_hours']} regular hours, {v['overtime_hours']} overtime hours, cost code {v['cost_code']}. Overtime reason: {v['overtime_reason']}"
+    else:
+        raise ValueError(workflow)
+    spec_public = dict(spec)
+    return {"schema_version": "task.web_ops.v1", "episode_id": episode_id, "seed": seed, "workflow": workflow, "family": "controlled_web_" + workflow, "primary_origin": "controlled_web", "instruction": instruction, "spec_public": spec_public, "rows": rows, "target_row": row, "values": v, "leakage_group": f"webops-{workflow}-seedgroup-{seed % 29}", "split_group": f"webops-{workflow}-seed-{seed % 29}"}
+
+
+def control_for_field(f, value=None):
+    if f["type"] == "radio":
+        return f["key"] + "-" + slug(value)
+    return f["key"]
+
+
+def planned_ops_actions(task):
+    actions = []
+    if task.get("target_row"):
+        actions.append({"op": "click", "control": "row-" + task["target_row"]["id"]})
+    spec = task["spec_public"]
+    pages = sorted({f.get("page", 1) for f in spec["fields"]})
+    for page_no in pages:
+        for f in [x for x in spec["fields"] if x.get("page", 1) == page_no]:
+            value = task["values"][f["key"]]
+            control = control_for_field(f, value)
+            if f["type"] == "select":
+                actions.append({"op": "select", "control": control, "field": f["key"], "value": value})
+            elif f["type"] in ("input", "textarea"):
+                actions.append({"op": "type", "control": control, "field": f["key"], "text": str(value)})
+            elif f["type"] in ("radio", "checkbox"):
+                actions.append({"op": "click", "control": control, "field": f["key"], "value": value})
+        if task["spec_public"].get("wizard") and page_no != pages[-1]:
+            actions.append({"op": "click", "control": f"next-page-{page_no}", "next_page": page_no + 1})
+    actions.extend([{"op": "click", "control": "submit-button"}, {"op": "click", "control": "confirm-button"}, {"op": "report_result", "result": "submitted"}])
+    return actions
+
+
+def ops_state(page, spec):
+    keys = [f["key"] for f in spec["fields"]]
+    return page.evaluate(
+        """(keys) => {
+            const out={values:{},selected:(document.querySelector('tbody tr.selected')||{}).dataset?document.querySelector('tbody tr.selected').dataset.id:'',modal:getComputedStyle(document.getElementById('modalback')).display!=='none',message:document.getElementById('message').textContent,active_page:(document.querySelector('.wizard-page.active')||{}).id||''};
+            for(const key of keys){
+              const radio=document.querySelector(`input[name="${key}"]:checked`);
+              const el=document.getElementById(key);
+              out.values[key]=radio?radio.value:(el?(el.type==='checkbox'?el.checked:el.value):'');
+            }
+            return out
+        }""",
+        keys,
+    )
+
+
+def ops_verify(task, action, after, submission=None):
+    expected = observed = None; ok = False
+    if action.get("control", "").startswith("row-"):
+        expected = {"row_id": task["target_row"]["id"]}; observed = {"row_id": after.get("selected")}; ok = observed == expected
+    elif action.get("field"):
+        key = action["field"]; expected = {key: task["values"][key]}; observed = {key: (after.get("values") or {}).get(key)}; ok = observed == expected
+    elif action.get("next_page"):
+        expected = {"active_page": "page-" + str(action["next_page"])}; observed = {"active_page": after.get("active_page")}; ok = observed == expected
+    elif action.get("control") == "submit-button":
+        expected = {"modal": True}; observed = {"modal": after.get("modal")}; ok = observed == expected
+    elif action.get("control") == "confirm-button":
+        expected = {"submitted": True, "success_prefix": task["spec_public"]["success_label"]}; observed = {"submission": submission, "message": after.get("message")}; ok = bool(submission) and after.get("message", "").startswith(task["spec_public"]["success_label"])
+    elif action["op"] == "report_result":
+        expected = {"workflow": task["workflow"], "row_id": (task.get("target_row") or {}).get("id", ""), "values": task["values"]}
+        observed = {"workflow": (submission or {}).get("workflow"), "row_id": (submission or {}).get("row_id"), "values": (submission or {}).get("values")}
+        ok = observed == expected
+    return {"check": "web_ops_state_v1", "expected": expected, "observed": observed, "step_verified": bool(ok), "invariants": {"fixture_present": True}}
+
+
+def read_submission(path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def collect_ops_episode(workflow, seed, headless=True, actor="scripted_expert", episode_id=None):
+    from playwright.sync_api import sync_playwright
+    task = generate_ops_task(workflow, seed, episode_id)
+    episode_id = task["episode_id"]
+    episode_dir = DATA_ROOT / "episodes" / task["family"] / episode_id
+    episode_dir.mkdir(parents=True, exist_ok=True)
+    (episode_dir / "observations").mkdir(exist_ok=True)
+    state = FixtureState(); state.register_task(task)
+    server, state, port = start_server(state)
+    rng = random.Random(seed + 1301)
+    viewport = {"width": 1080 + (seed % 4) * 90, "height": 830 + (seed % 3) * 50, "device_scale_factor": 1}
+    started = utc_now(); decisions = []; timings = {"launch_ms": None, "actions": []}; error = None; final_ok = False
+    try:
+        t0 = monotonic_ms()
+        with sync_playwright() as p:
+            kwargs = {"headless": headless}
+            executable = chrome_executable()
+            if executable: kwargs["executable_path"] = executable
+            browser = p.chromium.launch(**kwargs)
+            timings["launch_ms"] = monotonic_ms() - t0
+            page = browser.new_context(viewport={"width": viewport["width"], "height": viewport["height"]}, device_scale_factor=1).new_page()
+            page.goto(f"http://127.0.0.1:{port}/ops?episode={episode_id}", wait_until="networkidle")
+            planned = planned_ops_actions(task)
+            submission = None; recent = []
+            for step, action in enumerate(planned, 1):
+                obs, mapping = capture_observation(page, episode_dir, episode_id, step, rng, viewport)
+                if action["op"] in ("select", "type", "click") and action.get("control") not in mapping:
+                    raise RuntimeError(f"missing control {action.get('control')}")
+                dispatch_start = monotonic_ms()
+                selector = f"[data-control='{action.get('control')}']" if action.get("control") else None
+                if action["op"] == "select":
+                    page.select_option(selector, action["value"])
+                elif action["op"] == "type":
+                    page.fill(selector, str(action["text"]))
+                elif action.get("control") == "submit-button":
+                    page.click(selector)
+                    page.wait_for_selector("#modalback", state="visible", timeout=2500)
+                elif action.get("control") == "confirm-button":
+                    with page.expect_response(lambda resp: resp.url.endswith("/api/ops-submit") and resp.request.method == "POST", timeout=5000):
+                        page.click(selector)
+                    page.wait_for_timeout(120)
+                elif action["op"] == "click":
+                    page.click(selector)
+                page.wait_for_timeout(50)
+                dispatch_ms = monotonic_ms() - dispatch_start
+                after = ops_state(page, task["spec_public"])
+                submission = read_submission(state.export_dir / f"{episode_id}-ops-submission.json")
+                check = ops_verify(task, action, after, submission)
+                target = dict(action)
+                if action["op"] in ("select", "type", "click"):
+                    target["ref"] = mapping[action["control"]]
+                    target["control_key"] = action["control"]
+                for transient in ("control", "field", "next_page"):
+                    target.pop(transient, None)
+                rec = {
+                    "schema_version": "slipstream.decision.v1", "decision_id": f"{episode_id}-d{step:02d}", "episode_id": episode_id, "step": step,
+                    "input": {"goal": task["instruction"], "recent": recent[-4:], "observation": {k: obs[k] for k in ("frame_id", "image", "image_sha256", "size_px", "pixel_density", "coordinate_space", "controls", "capture_monotonic_ms")}},
+                    "target": target,
+                    "provenance": {"source_id": "generated:web_ops_fixture", "source_revision": "web_ops.v1", "primary_origin": "controlled_web", "actor": actor, "synthetic": True, "human_demonstration": False, "permission": "original_generated_fixture"},
+                    "task": {"family": task["family"], "workflow": workflow, "seed": seed, "leakage_group": task["leakage_group"], "split_group": task["split_group"], "instruction_revision": 1, "coverage": {"app_family": "browser_operations", "skill": workflow, "difficulty": 4 if spec_is_wizard(task) or task.get("target_row") else 3, "modality": "web_ui", "loading_behavior": "wizard" if spec_is_wizard(task) else "async_modal", "correction_type": "none", "language": "en"}},
+                    "audit_only": {"pre_frame": obs["frame_id"], "post_frame": None, "check": check["check"], "expected": check["expected"], "observed": check["observed"], "invariants": check["invariants"], "step_verified": check["step_verified"], "episode_verified": None, "grade": "A" if check["step_verified"] else "C", "timings": {"dispatch_ms": dispatch_ms}, "submission_sha256": sha256_bytes(json.dumps(submission, sort_keys=True).encode()) if submission else None},
+                    "dedup": {"key": stable_hash({"family": task["family"], "goal": task["instruction"], "frame": obs["image_sha256"], "target": target, "step": step})},
+                }
+                decisions.append(rec)
+                recent.append({k: v for k, v in target.items() if k in ("op", "ref", "value", "text", "result")})
+                timings["actions"].append({"step": step, "op": action["op"], "dispatch_ms": dispatch_ms})
+                if not check["step_verified"]: break
+            final_ok = len(decisions) == len(planned) and all(d["audit_only"]["step_verified"] for d in decisions)
+            for i, rec in enumerate(decisions):
+                rec["audit_only"]["post_frame"] = decisions[i + 1]["input"]["observation"]["frame_id"] if i + 1 < len(decisions) else rec["input"]["observation"]["frame_id"]
+                rec["audit_only"]["episode_verified"] = final_ok
+                if not final_ok: rec["audit_only"]["grade"] = "C"
+            browser.close()
+    except Exception as exc:
+        error = "".join(traceback.format_exception_only(type(exc), exc)).strip()
+    finally:
+        server.shutdown(); server.server_close()
+    ended = utc_now()
+    if decisions and not final_ok:
+        for rec in decisions:
+            rec["audit_only"]["episode_verified"] = False
+            rec["audit_only"]["grade"] = "C"
+    if decisions:
+        payload = "".join(json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n" for row in decisions).encode("utf-8")
+        write_bytes_atomic(episode_dir / "decisions.jsonl", payload)
+    summary = {
+        "schema_version": "slipstream.episode.v1", "episode_id": episode_id,
+        "task": {"family": task["family"], "workflow": workflow, "seed": seed, "instruction": task["instruction"], "leakage_group": task["leakage_group"], "split_group": task["split_group"]},
+        "actor": actor, "start": started, "end": ended, "termination_reason": "complete" if final_ok else ("error" if error else "verification_failed"), "final_verdict": "pass" if final_ok else "fail", "error": error,
+        "decision_count": len(decisions), "accepted_decision_count": len(decisions) if final_ok else 0, "grade_counts": {"A": len(decisions) if final_ok else 0, "C": 0 if final_ok else len(decisions)}, "timings": timings,
+    }
+    write_json_atomic(episode_dir / "episode.json", summary)
+    return {"episode_id": episode_id, "ok": final_ok, "decisions": len(decisions) if final_ok else 0, "error": error, "path": str(episode_dir.relative_to(PROJECT_ROOT))}
+
+
+def spec_is_wizard(task):
+    return bool(task["spec_public"].get("wizard"))
+
+
+def _ops_seed_worker(args):
+    workflow, seed, headless = args
+    return collect_ops_episode(workflow, seed, headless=headless)
+
+
+def collect_ops_batch(workflow, episodes=20, start_seed=300000, headless=True, workers=1):
+    seeds = [start_seed + i * 43 for i in range(episodes)]
+    if workers and workers > 1 and episodes > 1:
+        import multiprocessing as mp
+        ctx = mp.get_context("spawn")
+        with ctx.Pool(processes=min(workers, episodes)) as pool:
+            results = pool.map(_ops_seed_worker, [(workflow, s, headless) for s in seeds])
+    else:
+        results = [collect_ops_episode(workflow, s, headless=headless) for s in seeds]
+    return {"workflow": workflow, "episodes": len(results), "ok_episodes": sum(r["ok"] for r in results), "accepted_decisions": sum(r["decisions"] for r in results), "workers": workers, "results": results}
