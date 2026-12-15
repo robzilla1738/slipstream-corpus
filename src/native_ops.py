@@ -133,6 +133,73 @@ EXTRA_WORKFLOWS = {
     "native_meter_exception": native_entry("Native Meter Exception", "Resolve exception", [fld("meter_id", "Meter ID", "text"), fld("inspection_date", "Inspection date", "text"), fld("exception_type", "Exception type", "radio", ["Access blocked", "Meter damaged", "Read mismatch"]), fld("action", "Action", "radio", ["Reschedule", "Replace", "Escalate"]), fld("notes", "Exception notes", "text")], "In the native meter exception app, resolve meter {meter_id} on {inspection_date}, type {exception_type}, action {action}. Notes: {notes}", {"meter_id": ["MTR-1042", "MTR-1188", "MTR-1290"], "notes": ["Photo evidence attached.", "Access instructions updated.", "No customer identity included."]}),
     "native_matter_intake": native_entry("Native Matter Intake", "Open matter", [fld("matter_id", "Matter ID", "text"), fld("opened_date", "Opened date", "text"), fld("matter_type", "Matter type", "radio", ["Contract", "Employment", "Regulatory"]), fld("risk", "Risk", "radio", ["Low", "Moderate", "High"]), fld("notes", "Matter notes", "text")], "In the native legal matter app, open {matter_id} on {opened_date}, type {matter_type}, risk {risk}. Notes: {notes}", {"matter_id": ["MAT-1042", "MAT-1188", "MAT-1290"], "notes": ["Synthetic business facts only.", "Conflict check pending.", "Responsible attorney assigned."]}),
 }
+
+
+def expansion_native_entry(title, submit, noun, prefix, decision_label, options, checkbox_label, extra=None):
+    fields = [
+        fld("record_id", "Record ID", "text"),
+        fld("review_date", "Review date", "text"),
+        fld("assignee", "Assignee", "text"),
+    ]
+    extra_sentence = ""
+    if extra:
+        ekey, elabel, etype, *rest = extra
+        fields.append(fld(ekey, elabel, etype, rest[0] if rest else None))
+        extra_sentence = f" Enter {elabel.lower()} as {{{ekey}}}."
+    fields.extend([
+        fld("decision", decision_label, "radio", options),
+        fld("verified", checkbox_label, "checkbox"),
+        fld("notes", "Notes", "text"),
+    ])
+    instruction = ("In the native " + noun + " workflow, process record {record_id} dated {review_date} for assignee {assignee}." +
+                   extra_sentence + " Set " + decision_label.lower() + " to {decision}; mark " + checkbox_label.lower() + ". Notes: {notes}")
+    return native_entry(title, submit, fields, instruction, {"record_id": [prefix + "-104", prefix + "-118", prefix + "-131"], "notes": ["Synthetic record only.", "Supervisor review completed.", "Evidence attachment verified.", "Follow-up owner assigned."]})
+
+
+EXPANSION_WORKFLOWS = [
+    ("native_server_patch_window", "Native Server Patch Window", "Approve patch window", "server patch", "SP", "Patch decision", ["Approve", "Hold", "Rollback"], "Rollback verified", ("system", "Target system", "text")),
+    ("native_backup_restore_test", "Native Backup Restore Test", "Record restore test", "backup restore", "BR", "Restore result", ["Pass", "Partial", "Fail"], "Evidence attached", ("system", "Backup system", "text")),
+    ("native_access_deprovisioning", "Native Access Deprovisioning", "Complete deprovisioning", "access deprovisioning", "AD", "Completion state", ["Complete", "Exception", "Escalate"], "Accounts verified", ("system", "System", "text")),
+    ("native_security_incident_triage", "Native Security Incident Triage", "Save triage", "security incident triage", "SI", "Triage severity", ["Low", "High", "Critical"], "Containment started", ("system", "Affected system", "text")),
+    ("native_network_change_review", "Native Network Change Review", "Approve network change", "network change", "NC", "Change decision", ["Approve", "Conditional", "Reject"], "Backout verified", ("system", "Network segment", "text")),
+    ("native_certificate_renewal", "Native Certificate Renewal", "Record renewal", "certificate renewal", "CR", "Renewal state", ["Renewed", "Pending", "Expired"], "Chain verified", ("system", "Service name", "text")),
+    ("native_cloud_cost_exception", "Native Cloud Cost Exception", "Resolve cost exception", "cloud cost exception", "CC", "Cost decision", ["Approve", "Rightsize", "Escalate"], "Budget owner notified", ("amount", "Exception amount", "text")),
+    ("native_backup_failure_escalation", "Native Backup Failure Escalation", "Escalate failure", "backup failure", "BF", "Escalation level", ["Operational", "Urgent", "Critical"], "Retry completed", ("system", "Backup job", "text")),
+    ("native_vulnerability_exception", "Native Vulnerability Exception", "Record exception", "vulnerability exception", "VX", "Exception decision", ["Approve", "Mitigate", "Reject"], "Compensating control verified", ("system", "Affected asset", "text")),
+    ("native_release_approval", "Native Release Approval", "Approve release", "release approval", "RA", "Release decision", ["Approve", "Hold", "Reject"], "Rollback plan verified", ("system", "Release train", "text")),
+    ("native_water_main_shutdown", "Native Water Main Shutdown", "Approve shutdown", "water main shutdown", "WM", "Shutdown decision", ["Approve", "Conditional", "Cancel"], "Customers notified", ("location", "Shutdown location", "text")),
+    ("native_traffic_signal_repair", "Native Traffic Signal Repair", "Close repair", "traffic signal repair", "TS", "Repair result", ["Complete", "Temporary", "Follow-up"], "Signal tested", ("location", "Intersection", "text")),
+    ("native_streetlight_outage", "Native Streetlight Outage", "Close outage", "streetlight outage", "SL", "Outage result", ["Resolved", "Partial", "Escalate"], "Light verified", ("location", "Pole location", "text")),
+    ("native_stormwater_inspection", "Native Stormwater Inspection", "Save inspection", "stormwater inspection", "SW", "Inspection result", ["Pass", "Maintenance", "Violation"], "Photos attached", ("location", "Structure location", "text")),
+    ("native_bridge_inspection_review", "Native Bridge Inspection Review", "Record review", "bridge inspection", "BI", "Review decision", ["Routine", "Priority", "Critical"], "Load rating checked", ("location", "Bridge segment", "text")),
+    ("native_utility_permit_release", "Native Utility Permit Release", "Release permit", "utility permit", "UP", "Release decision", ["Release", "Hold", "Reject"], "Fees verified", ("location", "Work location", "text")),
+    ("native_meter_changeout", "Native Meter Changeout", "Record changeout", "meter changeout", "MC", "Changeout result", ["Complete", "Retest", "Failed"], "Reading verified", ("location", "Service address area", "text")),
+    ("native_water_quality_sample", "Native Water Quality Sample", "Record sample", "water quality sample", "WQ", "Sample result", ["Pass", "Retest", "Exceedance"], "Chain sealed", ("location", "Sample station", "text")),
+    ("native_sewer_overflow_response", "Native Sewer Overflow Response", "Close response", "sewer overflow response", "SO", "Response result", ["Contained", "Monitoring", "Escalated"], "Area cleaned", ("location", "Response location", "text")),
+    ("native_pothole_repair_closeout", "Native Pothole Repair Closeout", "Close repair", "pothole repair", "PR", "Closeout result", ["Pass", "Corrective", "Fail"], "Photo verified", ("location", "Road segment", "text")),
+    ("native_biomedical_device_pm", "Native Biomedical Device PM", "Record maintenance", "biomedical device maintenance", "BM", "Maintenance result", ["Pass", "Repair", "Remove"], "Safety tested", ("equipment", "Device", "text")),
+    ("native_infection_control_round", "Native Infection Control Round", "Save round", "infection control round", "IC", "Round result", ["Pass", "Observe", "Escalate"], "Checklist complete", ("location", "Unit", "text")),
+    ("native_blood_bank_temperature", "Native Blood Bank Temperature", "Record temperature check", "blood bank temperature check", "BB", "Temperature state", ["In range", "Excursion", "Failure"], "Alarm tested", ("equipment", "Storage unit", "text")),
+    ("native_pharmacy_inventory_exception", "Native Pharmacy Inventory Exception", "Resolve exception", "pharmacy inventory exception", "PI", "Exception decision", ["Approve", "Recount", "Escalate"], "Second check complete", ("quantity", "Variance quantity", "text")),
+    ("native_radiation_safety_audit", "Native Radiation Safety Audit", "Save audit", "radiation safety audit", "RS", "Audit result", ["Pass", "Corrective", "Violation"], "Dosimetry checked", ("location", "Audit area", "text")),
+    ("native_invoice_variance_review", "Native Invoice Variance Review", "Resolve variance", "invoice variance", "IV", "Variance decision", ["Approve", "Dispute", "Escalate"], "Purchase order matched", ("amount", "Variance amount", "text")),
+    ("native_vendor_master_change", "Native Vendor Master Change", "Approve vendor change", "vendor master change", "VM", "Change decision", ["Approve", "Hold", "Reject"], "Banking verified", ("vendor", "Vendor", "text")),
+    ("native_expense_policy_exception", "Native Expense Policy Exception", "Resolve expense exception", "expense policy exception", "EP", "Exception decision", ["Approve", "Explain", "Reject"], "Receipt verified", ("amount", "Expense amount", "text")),
+    ("native_capital_asset_disposal", "Native Capital Asset Disposal", "Approve disposal", "capital asset disposal", "CA", "Disposal decision", ["Approve", "Auction", "Hold"], "Asset tag verified", ("book_value", "Book value", "text")),
+    ("native_procurement_bid_opening", "Native Procurement Bid Opening", "Record bid opening", "procurement bid opening", "PB", "Opening state", ["Complete", "Addendum", "Cancelled"], "Conflict check complete", ("vendor", "Low bidder", "text")),
+    ("native_facility_use_permit", "Native Facility Use Permit", "Approve facility use", "facility use permit", "FU", "Permit decision", ["Approve", "Conditional", "Deny"], "Insurance verified", ("location", "Facility", "text")),
+    ("native_transportation_route_change", "Native Transportation Route Change", "Approve route change", "transportation route change", "TR", "Route decision", ["Approve", "Trial", "Reject"], "Families notified", ("location", "Route area", "text")),
+    ("native_special_education_service_log", "Native Special Education Service Log", "Save service log", "special education service log", "SE", "Log state", ["Complete", "Makeup", "Missed"], "Plan verified", None),
+    ("native_curriculum_materials_inventory", "Native Curriculum Materials Inventory", "Save inventory", "curriculum materials inventory", "CM", "Inventory result", ["Complete", "Short", "Surplus"], "Barcode scan complete", ("location", "Storage location", "text")),
+    ("native_school_repair_emergency", "Native School Repair Emergency", "Dispatch emergency repair", "school emergency repair", "ER", "Dispatch priority", ["Urgent", "Emergency", "Standby"], "Area isolated", ("location", "School area", "text")),
+    ("native_production_line_changeover", "Native Production Line Changeover", "Approve changeover", "production line changeover", "PL", "Changeover decision", ["Approve", "Trial", "Hold"], "First article verified", ("equipment", "Line", "text")),
+    ("native_machine_guarding_exception", "Native Machine Guarding Exception", "Resolve guarding exception", "machine guarding exception", "MG", "Exception decision", ["Correct", "Interim control", "Stop work"], "Area barricaded", ("equipment", "Machine", "text")),
+    ("native_batch_record_review", "Native Batch Record Review", "Release batch record", "batch record review", "BR", "Release decision", ["Release", "Investigate", "Reject"], "Signatures verified", ("quantity", "Batch quantity", "text")),
+    ("native_nonconformance_disposition", "Native Nonconformance Disposition", "Record disposition", "nonconformance disposition", "ND", "Disposition", ["Use as-is", "Rework", "Scrap"], "Engineering approved", ("quantity", "Affected quantity", "text")),
+    ("native_calibration_due_review", "Native Calibration Due Review", "Schedule calibration", "calibration due review", "CD", "Calibration priority", ["Routine", "Due", "Overdue"], "Certificate verified", ("equipment", "Instrument", "text")),
+]
+for key, title, submit, noun, prefix, decision_label, options, checkbox_label, extra in EXPANSION_WORKFLOWS:
+    EXTRA_WORKFLOWS[key] = expansion_native_entry(title, submit, noun, prefix, decision_label, options, checkbox_label, extra)
 WORKFLOWS.update(EXTRA_WORKFLOWS)
 
 
@@ -158,8 +225,10 @@ def generic_native_values(workflow, seed, rng, date, later):
                 values[key] = later if any(part in key for part in ("due", "expires", "needed")) else date
             elif key in ("labor_hours", "quantity", "attendee_count", "duration_days", "percent_complete", "hours"):
                 values[key] = str(4 + (seed * (len(key)+2)) % 80)
-            elif key in ("material_cost", "equipment_cost", "book_value"):
+            elif key in ("material_cost", "equipment_cost", "book_value", "amount"):
                 values[key] = str(400 + (seed * 17) % 24000)
+            elif key == "quantity":
+                values[key] = str(2 + (seed * 5) % 180)
             elif key == "employee":
                 values[key] = choose(EMPLOYEES, seed, len(key))
             elif key in ("reviewer", "inspector", "investigator", "presenter", "responder", "assignee", "technician"):
@@ -216,6 +285,8 @@ def generate_native_ops_task(workflow, seed, episode_id=None):
     else:
         raise ValueError(workflow)
     fields = []
+    text_keys = [f["key"] for f in spec_template["fields"] if f["type"] == "text"]
+    correction_key = text_keys[seed % len(text_keys)] if text_keys and seed % 3 == 0 else None
     for f in spec_template["fields"]:
         item = dict(f)
         desired = values.get(f["key"])
@@ -225,7 +296,7 @@ def generate_native_ops_task(workflow, seed, episode_id=None):
         elif f["type"] == "checkbox":
             item["initial_bool"] = not bool(desired)
         else:
-            item["initial"] = ""
+            item["initial"] = "WRONG-" + str(seed % 1000) if f["key"] == correction_key else ""
         fields.append(item)
     return {"schema_version": "task.native_ops.v1", "episode_id": episode_id, "seed": seed, "workflow": workflow, "family": workflow, "primary_origin": "native_mac", "instruction": instruction, "title": spec_template["title"], "submit_label": spec_template["submit"], "fields": fields, "values": values, "leakage_group": f"{workflow}-seedgroup-{seed % 31}", "split_group": f"{workflow}-seed-{seed % 31}"}
 
@@ -272,6 +343,8 @@ def physical_click_expr(expr):
         event = Quartz.CGEventCreateMouseEvent(None, event_type, point, Quartz.kCGMouseButtonLeft)
         Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
         time.sleep(0.035)
+
+
 
 
 def parse_pair(text):
@@ -377,7 +450,8 @@ def planned_native_ops_actions(task):
                 first_text = False
             else:
                 actions.append({"op": "press_key", "key": "tab", "control": f["key"], "field": f["key"]})
-            actions.append({"op": "type", "control": f["key"], "field": f["key"], "text": str(desired)})
+            op = "replace_text" if f.get("initial") else "type"
+            actions.append({"op": op, "control": f["key"], "field": f["key"], "text": str(desired)})
         elif f["type"] == "radio":
             actions.append({"op": "click", "control": f["key"] + "-" + slug(desired), "field": f["key"], "value": desired})
         elif f["type"] == "checkbox":
@@ -393,7 +467,7 @@ def verify_native_ops(task, action, state, events, submission, focused_key=None)
         key = action["field"]; expected = {"focused": key}; observed = {"focused": state.get("focused") or focused_key}; ok = observed == expected
     elif action.get("field") and action["op"] == "click" and action["control"] == action.get("field") and not action.get("value"):
         key = action["field"]; expected = {"focused": key}; observed = {"focused": state.get("focused")}; ok = observed == expected
-    elif action.get("field") and action["op"] == "type":
+    elif action.get("field") and action["op"] in ("type", "replace_text"):
         key = action["field"]; expected = {key: action["text"]}; observed = {key: values.get(key)}; ok = observed == expected
     elif action.get("field"):
         key = action["field"]; expected = {key: action.get("value")}; observed = {key: values.get(key)}; ok = observed == expected
@@ -468,8 +542,9 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
             if action["op"] == "press_key" and action.get("key") == "tab":
                 ax_focus(control_map[action["control"]]["ax"])
             elif action.get("control"):
-                if action["op"] == "type":
-                    script = 'tell application "System Events"\ntell process "NativeOps"\nset focused of ' + control_map[action["control"]]["ax"] + ' to true\nend tell\nkeystroke ' + json.dumps(action["text"]) + '\nend tell'
+                if action["op"] in ("type", "replace_text"):
+                    select_all = 'keystroke "a" using command down\n' if action["op"] == "replace_text" else ''
+                    script = 'tell application "System Events"\ntell process "NativeOps"\nset focused of ' + control_map[action["control"]]["ax"] + ' to true\nend tell\n' + select_all + 'keystroke ' + json.dumps(action["text"]) + '\nend tell'
                     require_osascript(script, timeout=8)
                 else:
                     ax_click(control_map[action["control"]]["ax"])
