@@ -250,6 +250,15 @@ class CoverageIndexingTests(unittest.TestCase):
         rec["task"]["leakage_group"] = "gui360-grounding-excel_4s_10000_1"
         self.assertEqual(decision_coverage(rec)["template_key"], "gui360_excel_task4s")
 
+    def test_webchain_template_uses_site_type_and_intent(self):
+        from pipeline import decision_coverage
+        rec = {
+            "target": {"op": "click"},
+            "input": {"recent": [], "observation": {"environment": {"host": "www.kayak.com"}}},
+            "task": {"family": "public_web_trace", "web_type": "travel", "intent_type": "Multi-Constraint"},
+        }
+        self.assertEqual(decision_coverage(rec)["template_key"], "webchain_www_kayak_com_travel_multi_constraint")
+
     def test_cross_modal_counterparts_do_not_inflate_template_count(self):
         from pipeline import decision_coverage
         base = {"target": {"op": "click"}, "input": {"recent": []}, "task": {"family": "controlled_web_submittal_review"}}

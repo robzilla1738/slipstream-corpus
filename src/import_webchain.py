@@ -258,6 +258,7 @@ def import_webchain_shard(part="part_00", shard="webchain_seed_demo_sft-00000.pa
                     "family": "public_web_trace",
                     "web_type": trace.get("web_type"),
                     "intent_type": trace.get("intent_type"),
+                    "primary_host": trace.get("primary_host"),
                     "leakage_group": f"webchain-trace-{trace_uid}",
                     "split_group": "webchain-train",
                     "instruction_revision": 1,

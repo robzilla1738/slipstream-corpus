@@ -133,6 +133,17 @@ def gui360_template_key(rec):
     return None
 
 
+def webchain_template_key(rec):
+    if rec.get("task", {}).get("family") != "public_web_trace":
+        return None
+    env = rec.get("input", {}).get("observation", {}).get("environment", {})
+    host = rec.get("task", {}).get("primary_host") or env.get("host") or "unknown_site"
+    host = re.sub(r"[^a-z0-9]+", "_", str(host).lower()).strip("_") or "unknown_site"
+    web_type = re.sub(r"[^a-z0-9]+", "_", str(rec.get("task", {}).get("web_type") or "unknown").lower()).strip("_")
+    intent = re.sub(r"[^a-z0-9]+", "_", str(rec.get("task", {}).get("intent_type") or "unknown").lower()).strip("_")
+    return f"webchain_{host}_{web_type}_{intent}"
+
+
 def semantic_family_template(family):
     for prefix in ("controlled_web_", "native_"):
         if family.startswith(prefix):
@@ -144,7 +155,7 @@ def decision_coverage(rec):
     family = rec.get("task", {}).get("family") or "unknown"
     app, skill, difficulty, modality, loading, correction = COVERAGE_DEFAULTS.get(family, ("unknown", "unmapped", 2, "unknown", "unknown", "unknown"))
     explicit = rec.get("task", {}).get("coverage") or {}
-    imported_template = gui360_template_key(rec) if family.startswith("public_desktop_gui360") else None
+    imported_template = gui360_template_key(rec) if family.startswith("public_desktop_gui360") else webchain_template_key(rec)
     return {
         "op": rec.get("target", {}).get("op", "missing"),
         "template_key": explicit.get("template_key") or imported_template or semantic_family_template(family),
@@ -177,6 +188,7 @@ def backfill_decision_coverage(conn):
         ("coverage_backfill_v2", "SELECT DISTINCT path FROM decisions_index WHERE family LIKE 'public_desktop_gui360%' AND template_key=family", " AND family LIKE 'public_desktop_gui360%' AND template_key=family"),
         ("coverage_backfill_v3", "SELECT DISTINCT path FROM decisions_index WHERE family LIKE 'public_desktop_gui360%' AND template_key=family", " AND family LIKE 'public_desktop_gui360%' AND template_key=family"),
         ("coverage_backfill_v4", "SELECT DISTINCT path FROM decisions_index WHERE (family LIKE 'controlled_web_%' OR family LIKE 'native_%') AND template_key=family", " AND (family LIKE 'controlled_web_%' OR family LIKE 'native_%') AND template_key=family"),
+        ("coverage_backfill_v5", "SELECT DISTINCT path FROM decisions_index WHERE family='public_web_trace' AND template_key='public_web_trace'", " AND family='public_web_trace' AND template_key='public_web_trace'"),
     ]
     total_updated = 0
     for key, path_sql, row_predicate in migrations:

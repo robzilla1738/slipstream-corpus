@@ -337,10 +337,15 @@ def spawn_leased_job(row):
     key = row["job_key"]
     env = dict(os.environ)
     env["PYTHONPATH"] = str(Path(__file__).resolve().parent)
-    return subprocess.Popen(
+    log_dir = PROJECT_ROOT / "logs" / "jobs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_file = open(log_dir / f"{key}.log", "ab", buffering=0)
+    proc = subprocess.Popen(
         [sys.executable, str(Path(__file__).resolve()), "run-job", key],
-        cwd=str(PROJECT_ROOT), env=env,
+        cwd=str(PROJECT_ROOT), env=env, stdout=log_file, stderr=subprocess.STDOUT,
     )
+    proc._slipstream_log_file = log_file
+    return proc
 
 
 def cmd_supervise(args):
