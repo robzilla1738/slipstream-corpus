@@ -67,6 +67,7 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         title.frame = NSRect(x: 24, y: height - 38, width: 560, height: 24)
         content.addSubview(title)
         var y = height - 78
+        var firstTextInput: NSTextField?
         for field in spec.fields {
             let label = NSTextField(labelWithString: field.label)
             label.frame = NSRect(x: 24, y: y + 5, width: 165, height: 20)
@@ -77,6 +78,7 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                 input.identifier = NSUserInterfaceItemIdentifier(field.key)
                 input.stringValue = field.initial ?? ""
                 input.delegate = self
+                if firstTextInput == nil { firstTextInput = input }
                 content.addSubview(input)
                 values[field.key] = field.initial ?? ""
             } else if field.type == "radio" {
@@ -116,6 +118,9 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             focusedKey = first.key
         }
         window.makeKeyAndOrderFront(nil)
+        if let input = firstTextInput {
+            window.makeFirstResponder(input)
+        }
         NSApp.activate(ignoringOtherApps: true)
     }
 
