@@ -191,7 +191,7 @@ def score_case(case, answer, prediction=None, final_state=None):
         if final_state is None: return {"pass": False, "reason": "missing_final_state"}
         mismatches = {}
         for key, expected in answer["expected"].items():
-            if key in ("final_artifact", "corrected_artifact", "must_correct", "stages", "max_seconds"):
+            if key in ("final_artifact", "corrected_artifact", "must_correct", "max_seconds"):
                 continue
             if final_state.get(key) != expected: mismatches[key] = {"expected": expected, "observed": final_state.get(key)}
         return {"pass": not mismatches, "score": 1.0 if not mismatches else 0.0, "mismatches": mismatches}
@@ -209,14 +209,32 @@ def evaluator_self_test(cases, answers, sample_per_category=2):
                 good = score_case(case, ans, prediction={"box": ans["expected"]["box"]})
                 bad_box = [ans["expected"]["box"][0] + 500, ans["expected"]["box"][1] + 500, ans["expected"]["box"][2] + 500, ans["expected"]["box"][3] + 500]
                 bad = score_case(case, ans, prediction={"box": bad_box})
+                missing = score_case(case, ans, prediction={})
+                half = [ans["expected"]["box"][0] + 40, ans["expected"]["box"][1] + 40, ans["expected"]["box"][2] + 40, ans["expected"]["box"][3] + 40]
+                partial = score_case(case, ans, prediction={"box": half})
             else:
                 good = score_case(case, ans, final_state=dict(ans["expected"]))
                 broken = dict(ans["expected"])
-                key = next((k for k in broken if k not in ("final_artifact", "corrected_artifact")), None)
+                key = next((k for k in broken if k not in ("final_artifact", "corrected_artifact", "max_seconds")), None)
                 if key is not None: broken[key] = "deliberately-broken"
                 bad = score_case(case, ans, final_state=broken)
-            results.append({"case_id": case["case_id"], "category": category, "reference_pass": good["pass"], "broken_rejected": not bad["pass"]})
-    return {"pass": all(r["reference_pass"] and r["broken_rejected"] for r in results), "results": results, "checked": len(results)}
+                missing = score_case(case, ans, final_state={})
+                keys = [k for k in ans["expected"] if k not in ("final_artifact", "corrected_artifact", "max_seconds")]
+                partial_state = {}
+                for k in keys:
+                    v = ans["expected"][k]
+                    if isinstance(v, list) and len(v) > 1:
+                        partial_state[k] = v[: max(1, len(v) // 2)]
+                        break
+                if not partial_state and len(keys) > 1:
+                    partial_state = {k: ans["expected"][k] for k in keys[: max(1, len(keys) // 2)]}
+                partial = score_case(case, ans, final_state=partial_state) if partial_state else {"pass": True, "vacuous": True}
+            results.append({
+                "case_id": case["case_id"], "category": category,
+                "reference_pass": good["pass"], "broken_rejected": not bad["pass"],
+                "missing_rejected": not missing["pass"], "partial_rejected": (not partial["pass"]) or partial.get("vacuous"),
+            })
+    return {"pass": all(r["reference_pass"] and r["broken_rejected"] and r["missing_rejected"] and r["partial_rejected"] for r in results), "results": results, "checked": len(results)}
 
 
 def task_from_reset(reset):
