@@ -57,7 +57,7 @@ if let owner = ownerName {
         let config = SCStreamConfiguration()
         config.showsCursor = false
         config.captureResolution = .best
-        let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+        let scale = 1.0 // logical resolution is sufficient: frames are stored at most ~1024px wide
         config.width = Int((window.frame.width * scale).rounded())
         config.height = Int((window.frame.height * scale).rounded())
         config.sourceRect = CGRect(x: 0, y: 0, width: window.frame.width, height: window.frame.height)
@@ -79,8 +79,13 @@ if let owner = ownerName {
     // Capture at logical resolution rather than retina: frames are stored at
     // most 768px wide, so retina capture quadruples encode/decode cost for
     // no training benefit.
-    config.width = max(Int(rect.width.rounded()), 1)
-    config.height = max(Int(rect.height.rounded()), 1)
+    // Frames are stored at most ~1024px wide after downstream resize, so
+    // capturing larger only multiplies ScreenCaptureKit encode cost under
+    // concurrency. Cap the capture size while preserving aspect.
+    let capWidth = 1024.0
+    let scale = min(1.0, capWidth / max(rect.width, 1))
+    config.width = max(Int((rect.width * scale).rounded()), 1)
+    config.height = max(Int((rect.height * scale).rounded()), 1)
     SCScreenshotManager.captureScreenshot(rect: rect, configuration: config) { captureOutput, error in
         if error == nil, let image = captureOutput?.sdrImage {
             resultCode = writeImage(image)
