@@ -10,8 +10,13 @@ VIEW_NAMES = ("vision", "hybrid", "structured", "recovery", "sequences", "line_d
 
 
 def compact_controls(obs):
+    try:
+        from setmarks import normalize_control_boxes
+        controls = normalize_control_boxes(obs)
+    except Exception:
+        controls = obs.get("controls", []) or []
     out = []
-    for c in obs.get("controls", []) or []:
+    for c in controls:
         out.append({k: c.get(k) for k in ("ref", "role", "label", "value", "box", "disabled", "enabled", "focused", "selected", "collapsed", "parent") if c.get(k) is not None})
     return out
 
