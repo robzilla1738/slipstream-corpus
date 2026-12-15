@@ -213,7 +213,7 @@ class InvoiceWorkflowTests(unittest.TestCase):
 class OpsWorkflowTests(unittest.TestCase):
     def test_all_ops_workflows_have_valid_actions(self):
         from opscollect import SPECS, generate_ops_task, planned_ops_actions
-        self.assertGreaterEqual(len(SPECS), 30)
+        self.assertGreaterEqual(len(SPECS), 94)
         for index, workflow in enumerate(SPECS):
             task = generate_ops_task(workflow, 300000 + index)
             actions = planned_ops_actions(task)

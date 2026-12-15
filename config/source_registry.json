@@ -89,10 +89,10 @@
       "allowed_use": "training",
       "canonical_url": "local:src/ops_fixture.py",
       "license": "original generated synthetic fixture",
-      "notes": "Synthetic operations workflow console with thirty curated business workflows spanning maintenance, safety, finance, procurement, inventory, equipment, access, quality, contract, timesheet, document control, commissioning, workforce and closeout operations; no upstream material or owner data.",
+      "notes": "94 curated controlled-web operational workflows across construction, facilities, healthcare administration, education, logistics, IT service, finance, property management, manufacturing, utilities, legal, insurance, HR and public-sector operations; synthetic data only.",
       "retrieval_date": "2026-12-15",
       "review_decision": "admit_generated",
-      "revision": "web_ops.v1",
+      "revision": "controlled_ops.v4",
       "source_id": "generated:web_ops_fixture",
       "source_split": "generated"
     },
