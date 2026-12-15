@@ -116,7 +116,7 @@ def enumerate_controls(page, rng):
             return {key:el.dataset.control, tag:el.tagName.toLowerCase(), role:el.getAttribute('role')||el.tagName.toLowerCase(),
               label:el.getAttribute('aria-label')||el.textContent.trim()||el.id,
               value:el.value||el.textContent.trim(), box:[r.x,r.y,r.x+r.width,r.y+r.height],
-              disabled:!!el.disabled, parent:'toolbar'}
+              disabled:!!el.disabled, collapsed:el.tagName.toLowerCase()==='details'?!el.open:undefined, parent:'toolbar'}
         })"""
     )
     controls = []
@@ -131,7 +131,7 @@ def enumerate_controls(page, rng):
     return controls, mapping
 
 
-def capture_observation(page, episode_dir, episode_id, step, rng, viewport):
+def capture_observation(page, episode_dir, episode_id, step, rng, viewport, frame_state=None):
     shot = page.screenshot(type="jpeg", quality=88, full_page=False)
     compressed = compress_image_bytes(shot, max_width=768, quality=50)
     blob = content_address_blob(compressed["data"], ".webp")
@@ -142,6 +142,10 @@ def capture_observation(page, episode_dir, episode_id, step, rng, viewport):
     scale = compressed["scale"]
     if scale != 1:
         controls = [dict(c, box=[round(float(x) * scale, 2) for x in c["box"]]) for c in controls]
+    try:
+        ready_state = page.evaluate("() => document.readyState")
+    except Exception:
+        ready_state = "unknown"
     obs = {
         "frame_id": frame_id,
         "image": blob["path"],
@@ -155,6 +159,8 @@ def capture_observation(page, episode_dir, episode_id, step, rng, viewport):
         "capture_monotonic_ms": monotonic_ms(),
         "png_stats": stats,
     }
+    from feedback import annotate_browser_observation
+    annotate_browser_observation(obs, ready_state=ready_state, frame_state=frame_state)
     write_json_atomic(episode_dir / "observations" / f"{frame_id}.json", obs)
     return obs, mapping
 

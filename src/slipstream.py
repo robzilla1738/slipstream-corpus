@@ -619,6 +619,23 @@ def cmd_checkpoint_train(args):
     return 0
 
 
+def cmd_freeze_release(args):
+    from release_freeze import freeze_release, validate_frozen_release
+    frozen = freeze_release(release_id=args.release_id, export_root=args.export_root, evaluation_root=args.evaluation_root)
+    result = {"freeze": frozen}
+    if args.validate:
+        result["acceptance"] = validate_frozen_release(frozen["root"], full=not args.sample_only)
+    print_json(result)
+    return 0 if not args.validate or result["acceptance"].get("complete") else 1
+
+
+def cmd_accept_frozen(args):
+    from release_freeze import validate_frozen_release
+    result = validate_frozen_release(args.root, full=not args.sample_only)
+    print_json(result)
+    return 0 if result.get("complete") else 1
+
+
 def cmd_enqueue(args):
     conn = connect()
     config = json.loads(args.config or "{}")
@@ -697,6 +714,17 @@ def build_parser():
     cp = sub.add_parser("checkpoint-train")
     cp.add_argument("--no-archive", action="store_true")
     cp.set_defaults(fn=cmd_checkpoint_train)
+    fr = sub.add_parser("freeze-release")
+    fr.add_argument("--release-id", default=None)
+    fr.add_argument("--export-root", default=None)
+    fr.add_argument("--evaluation-root", default=None)
+    fr.add_argument("--validate", action="store_true")
+    fr.add_argument("--sample-only", action="store_true")
+    fr.set_defaults(fn=cmd_freeze_release)
+    af = sub.add_parser("accept-frozen")
+    af.add_argument("root")
+    af.add_argument("--sample-only", action="store_true")
+    af.set_defaults(fn=cmd_accept_frozen)
     s = sub.add_parser("supervise")
     s.add_argument("--interval", type=int, default=5)
     s.add_argument("--once", action="store_true")

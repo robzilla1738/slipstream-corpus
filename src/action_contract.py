@@ -2,7 +2,7 @@ import json
 
 ALLOWED_OPS = {
     "click", "double_click", "secondary_click", "hover", "drag", "scroll",
-    "type", "replace_text", "press_key", "shortcut", "select", "focus_window",
+    "type", "replace_text", "press_key", "key_down", "key_up", "shortcut", "select", "focus_window",
     "observe", "wait_for", "batch", "report_result", "clarify", "stop", "finish", "locate",
 }
 
@@ -34,10 +34,20 @@ def validate_action(target):
         raise ActionContractError(f"{op} requires text")
     if op == "select" and not isinstance(target.get("value"), str):
         raise ActionContractError("select requires value")
-    if op == "press_key" and not isinstance(target.get("key"), str):
-        raise ActionContractError("press_key requires key")
-    if op == "shortcut" and not isinstance(target.get("keys"), list):
-        raise ActionContractError("shortcut requires keys")
+    if op in ("press_key", "key_down", "key_up") and not isinstance(target.get("key"), str):
+        raise ActionContractError(f"{op} requires key")
+    if op == "shortcut":
+        keys = target.get("keys")
+        if not isinstance(keys, list) or not keys or not all(isinstance(x, str) and x for x in keys):
+            raise ActionContractError("shortcut requires nonempty symbolic keys")
+        release = target.get("release", "all")
+        release_keys = target.get("release_keys")
+        if release not in ("all", "none", "keys"):
+            raise ActionContractError("shortcut release must be all, none or keys")
+        if release == "keys" and (not isinstance(release_keys, list) or not all(x in keys for x in release_keys)):
+            raise ActionContractError("shortcut release_keys must be symbolic keys from keys")
+        if "hold_ms" in target and not isinstance(target["hold_ms"], (int, float)):
+            raise ActionContractError("shortcut hold_ms must be numeric")
     if op == "focus_window" and not isinstance(target.get("app"), str):
         raise ActionContractError("focus_window requires app")
     if op == "batch":
@@ -63,7 +73,7 @@ def roundtrip_action(target):
 DISPATCH_CHANNELS = {
     "click": "pointer.click", "double_click": "pointer.double_click", "secondary_click": "pointer.secondary_click",
     "hover": "pointer.hover", "drag": "pointer.drag", "scroll": "pointer.scroll",
-    "type": "keyboard.type", "replace_text": "keyboard.replace_text", "press_key": "keyboard.press_key", "shortcut": "keyboard.shortcut",
+    "type": "keyboard.type", "replace_text": "keyboard.replace_text", "press_key": "keyboard.press_key", "key_down": "keyboard.key_down", "key_up": "keyboard.key_up", "shortcut": "keyboard.shortcut",
     "select": "control.select", "focus_window": "window.focus", "observe": "environment.observe", "wait_for": "environment.wait_for",
     "batch": "action.batch", "report_result": "episode.report_result", "clarify": "episode.clarify", "stop": "episode.stop",
     "finish": "episode.finish", "locate": "grounding.locate",

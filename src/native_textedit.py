@@ -5,6 +5,7 @@ import time
 import traceback
 from pathlib import Path
 
+from feedback import execution_feedback, step_outcome
 from util import (
     DATA_ROOT,
     PROJECT_ROOT,
@@ -61,7 +62,7 @@ def fast_capture_binary():
         return None
 
 
-def capture_screen(episode_dir, episode_id, step, window_owner=None):
+def capture_screen(episode_dir, episode_id, step, window_owner=None, ax_owner=None, frame_state="settled", frame_state_reason="collector_observed_idle"):
     out = episode_dir / "capture.png"
     window = window_capture_info(window_owner) if window_owner else None
     fast = fast_capture_binary()
@@ -92,7 +93,7 @@ def capture_screen(episode_dir, episode_id, step, window_owner=None):
     frame_id = f"{episode_id}-native-f{step:02d}-{blob['sha256'][:10]}"
     path = PROJECT_ROOT / blob["path"]
     stats = image_stats(path)
-    return {
+    obs = {
         "frame_id": frame_id,
         "image": blob["path"],
         "image_sha256": blob["sha256"],
@@ -107,6 +108,12 @@ def capture_screen(episode_dir, episode_id, step, window_owner=None):
         "capture_monotonic_ms": monotonic_ms(),
         "png_stats": stats,
     }
+    from feedback import annotate_native_observation
+    annotate_native_observation(obs, frame_state=frame_state, frame_state_reason=frame_state_reason)
+    if ax_owner:
+        from axflatten import attach_ax_accessibility
+        attach_ax_accessibility(obs, ax_owner, replace_controls=True)
+    return obs
 
 
 def generate_textedit_task(seed: int, episode_id=None):
@@ -208,17 +215,18 @@ def collect_textedit_episode(seed=7000, episode_id=None):
         require_osascript('tell application "System Events" to tell process "TextEdit" to set frontmost to true', timeout=5)
         time.sleep(0.4)
         planned = [
-            {"op": "shortcut", "keys": ["cmd", "f"]},
+            {"op": "shortcut", "keys": ["cmd", "f"], "release": "all"},
             {"op": "type", "text": task["old_sentence"], "context": "find_field"},
             {"op": "batch", "actions": [{"op": "press_key", "key": "enter"}, {"op": "press_key", "key": "escape"}]},
             {"op": "type", "text": task["new_sentence"], "context": "document_selection"},
-            {"op": "shortcut", "keys": ["cmd", "s"]},
+            {"op": "shortcut", "keys": ["cmd", "s"], "release": "all"},
             {"op": "report_result", "result": "saved"},
         ]
         recent = []
+        outcomes = []
         reopened_proof = None
         for step, action in enumerate(planned, 1):
-            obs = capture_screen(episode_dir, episode_id, step)
+            obs = capture_screen(episode_dir, episode_id, step, ax_owner="TextEdit")
             write_json_atomic(episode_dir / "observations" / f"{obs['frame_id']}.json", obs)
             dispatch_start = monotonic_ms()
             if action["op"] == "shortcut" and action["keys"] == ["cmd", "f"]:
@@ -281,6 +289,7 @@ def collect_textedit_episode(seed=7000, episode_id=None):
                     "goal": task["instruction"],
                     "recent": recent[-4:],
                     "observation": obs,
+                    "execution_feedback": execution_feedback(outcomes),
                 },
                 "target": target_repr,
                 "provenance": {
@@ -314,6 +323,7 @@ def collect_textedit_episode(seed=7000, episode_id=None):
                 "dedup": {"key": stable_hash({"family": task["family"], "goal": task["instruction"], "frame": obs["image_sha256"], "target": target_repr, "step": step})},
             }
             decisions.append(record)
+            outcomes.append(step_outcome(step, target_repr, step_ok, dispatch_ms=dispatch_ms))
             recent.append({k: v for k, v in target_repr.items() if k in ("op", "keys", "result")})
             timings["actions"].append({"step": step, "op": action["op"], "dispatch_ms": dispatch_ms})
             if not step_ok:

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from native_textedit import capture_screen, osascript, require_osascript
 from util import DATA_ROOT, PROJECT_ROOT, monotonic_ms, sha256_bytes, stable_hash, utc_now, write_bytes_atomic, write_json_atomic
+from feedback import execution_feedback, step_outcome
 
 APP_SOURCE = PROJECT_ROOT / "fixtures" / "native" / "NativeOps.swift"
 APP_BINARY = PROJECT_ROOT / "state" / "native-ops-bin" / "NativeOps"
@@ -412,7 +413,8 @@ def control_box(expr, obs, cache_key):
     sw, sh = obs.get("source_size_px") or obs["size_px"]
     ow, oh = obs["size_px"]
     sx, sy = ow / sw, oh / sh
-    left, top = pos[0] * sx, pos[1] * sy
+    crop = obs.get("capture_window_bounds") or [0.0, 0.0, 0.0, 0.0]
+    left, top = (pos[0] - crop[0]) * sx, (pos[1] - crop[1]) * sy
     width, height = size[0] * sx, size[1] * sy
     return [round(left, 3), round(top, 3), round(left + width, 3), round(top + height, 3)]
 
@@ -541,12 +543,13 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
         require_osascript('tell application "System Events" to tell process "NativeOps" to set frontmost to true', timeout=5)
         planned = planned_native_ops_actions(task)
         recent = []
+        outcomes = []
         cached_controls = None
         for step, action in enumerate(planned, 1):
-            obs = capture_screen(episode_dir, episode_id, step, window_owner="NativeOps")
+            obs = capture_screen(episode_dir, episode_id, step, window_owner="NativeOps", ax_owner="NativeOps")
             if cached_controls is None:
                 cached_controls = native_ops_controls(obs, task)
-            obs["controls"] = [dict(c) for c in cached_controls]
+            obs["controls"] = [dict(c) for c in cached_controls] + [dict(c) for c in obs.get("ax_controls", [])]
             write_json_atomic(episode_dir / "observations" / f"{obs['frame_id']}.json", obs)
             control_map = {c["key"]: c for c in obs["controls"]}
             if action.get("control") and action["control"] not in control_map:
@@ -587,7 +590,7 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
             target.pop("control", None); target.pop("field", None)
             rec = {
                 "schema_version": "slipstream.decision.v1", "decision_id": f"{episode_id}-d{step:02d}", "episode_id": episode_id, "step": step,
-                "input": {"goal": task["instruction"], "recent": recent[-4:], "observation": obs},
+                "input": {"goal": task["instruction"], "recent": recent[-4:], "observation": obs, "execution_feedback": execution_feedback(outcomes)},
                 "target": target,
                 "provenance": {"source_id": "generated:native_ops_fixture", "source_revision": "native_ops.v2", "primary_origin": "native_mac", "actor": "scripted_expert", "synthetic": True, "human_demonstration": False, "permission": "original_generated_fixture"},
                 "task": {"family": task["family"], "workflow": workflow, "seed": seed, "leakage_group": task["leakage_group"], "split_group": task["split_group"], "instruction_revision": 1, "coverage": {"app_family": "native_operations_app", "skill": workflow, "difficulty": 3, "modality": "native_gui", "loading_behavior": "modal_confirmation", "correction_type": "incorrect_initial_control_state", "language": "en"}},
@@ -595,6 +598,7 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
                 "dedup": {"key": stable_hash({"family": task["family"], "goal": task["instruction"], "frame": obs["image_sha256"], "target": target, "step": step})},
             }
             decisions.append(rec)
+            outcomes.append(step_outcome(step, target, check["step_verified"], dispatch_ms=dispatch_ms))
             recent.append({k: v for k, v in target.items() if k in ("op", "ref", "value", "text", "key", "result")})
             timings["actions"].append({"step": step, "op": action["op"], "dispatch_ms": dispatch_ms})
             if not check["step_verified"]: break

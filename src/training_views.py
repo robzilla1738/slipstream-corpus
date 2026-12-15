@@ -6,13 +6,13 @@ from pathlib import Path
 from action_contract import serialize_action
 from util import read_jsonl, sha256_bytes, write_bytes_atomic, write_json_atomic, utc_now
 
-VIEW_NAMES = ("vision", "hybrid", "structured", "recovery", "sequences")
+VIEW_NAMES = ("vision", "hybrid", "structured", "recovery", "sequences", "line_dsl")
 
 
 def compact_controls(obs):
     out = []
     for c in obs.get("controls", []) or []:
-        out.append({k: c.get(k) for k in ("ref", "role", "label", "value", "box", "disabled") if c.get(k) is not None})
+        out.append({k: c.get(k) for k in ("ref", "role", "label", "value", "box", "disabled", "enabled", "focused", "selected", "collapsed", "parent") if c.get(k) is not None})
     return out
 
 
@@ -25,6 +25,10 @@ def base_view_row(rec):
         "step": rec["step"],
         "goal": rec["input"]["goal"],
         "recent": rec["input"].get("recent", []),
+        "execution_feedback": rec["input"].get("execution_feedback"),
+        "held_modifiers": obs.get("held_modifiers", []),
+        "frame_state": obs.get("frame_state", "unknown"),
+        "cursor": obs.get("cursor"),
         "image": obs.get("image"),
         "image_sha256": obs.get("image_sha256"),
         "size_px": obs.get("size_px"),
@@ -69,12 +73,16 @@ def sequence_rows(records, max_len=4):
 
 
 def rows_for_view(records, view):
-    if view in ("vision", "hybrid"):
+    if view in ("vision", "hybrid", "line_dsl"):
         rows = []
         for rec in records:
             row = base_view_row(rec)
-            if view == "hybrid":
+            if view in ("hybrid", "line_dsl"):
                 row["controls"] = compact_controls(rec["input"]["observation"])
+            if view == "line_dsl":
+                from action_line import serialize_action_line
+                row["action"] = serialize_action_line(rec["target"])
+                row["action_contract"] = "slipstream.action_line.v1"
             rows.append(row)
         return rows
     if view == "structured":
@@ -132,8 +140,8 @@ def ensure_view_exports(out_root, export_shards):
     for shard in export_shards:
         split = shard["split"]; canonical = shard["shard_file"]
         stem = canonical.replace(".jsonl.gz", "").replace(".jsonl", "")
-        expected = out_root / "sft" / "vision" / split / f"{stem}.jsonl.gz"
-        if expected.exists():
+        expected = [out_root / "sft" / view / split / f"{stem}.jsonl.gz" for view in VIEW_NAMES]
+        if all(path.exists() for path in expected):
             continue
         records = list(read_jsonl(out_root / canonical))
         written.extend(write_training_view_shards(out_root, split, canonical.split("/", 1)[-1], records))
@@ -166,6 +174,7 @@ def write_view_manifest(out_root, shard_records, curriculum_counts=None):
         "views": views,
         "preferences": {"rows": 0, "shards": [], "reason": "no verified matched chosen/rejected preference pairs are currently eligible; none are fabricated"},
         "default_sampler": "deduplicate canonical decision_id across views before sampling",
+        "line_dsl": "compact one-line serialization of the same slipstream.action.v1 semantics; parse back to JSON before dispatch",
     }
     write_json_atomic(out_root / "views-manifest.json", manifest)
     curriculum = {
@@ -268,9 +277,16 @@ def validate_training_views(out_root, sample_per_view=25):
                 for row in list(read_jsonl(out_root / info["file"]))[:sample_per_view]:
                     actions = row.get("actions") or [row.get("action")]
                     for action in actions:
-                        parse_action(action)
+                        if name == "line_dsl":
+                            from action_line import parse_action_line
+                            parse_action_line(action)
+                        else:
+                            parse_action(action)
                     parsed += 1
-            result["checks"][name] = {"files_ok": files_ok, "sampled_rows": parsed, "rows": (views.get(name) or {}).get("rows", 0)}
+            row_count = (views.get(name) or {}).get("rows", 0)
+            result["checks"][name] = {"files_ok": files_ok, "sampled_rows": parsed, "rows": row_count}
+            if name == "line_dsl" and row_count <= 0:
+                result["checks"][name]["files_ok"] = False
         sample_manifest = out_root / "sample-pack" / "manifest.json"
         result["checks"]["sample_pack"] = {"exists": sample_manifest.exists(), "rows": json.loads(sample_manifest.read_text()).get("rows", 0) if sample_manifest.exists() else 0}
         result["checks"]["preferences_policy"] = manifest.get("preferences", {}).get("rows") == 0 and bool(manifest.get("preferences", {}).get("reason"))

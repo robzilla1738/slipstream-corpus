@@ -87,12 +87,12 @@ def collect_finder_episode(seed=120000, episode_id=None):
         planned = [
             {"op": "type", "text": task["selection_text"], "context": "finder_file_list"},
             {"op": "batch", "actions": [{"op": "press_key", "key": "enter"}, {"op": "type", "text": task["new_base"]}, {"op": "press_key", "key": "enter"}]},
-            {"op": "shortcut", "keys": ["cmd", "w"]},
+            {"op": "shortcut", "keys": ["cmd", "w"], "release": "all"},
             {"op": "report_result", "result": "renamed_closed"},
         ]
         recent = []
         for step, action in enumerate(planned, 1):
-            obs = capture_screen(episode_dir, episode_id, step)
+            obs = capture_screen(episode_dir, episode_id, step, ax_owner="Finder")
             write_json_atomic(episode_dir / "observations" / f"{obs['frame_id']}.json", obs)
             dispatch_start = monotonic_ms()
             if action["op"] == "type":

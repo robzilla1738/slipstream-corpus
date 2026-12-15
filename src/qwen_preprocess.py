@@ -247,7 +247,7 @@ def iter_export_decisions(root, limit=None):
     return ds, records[:limit] if limit else records
 
 
-def run_cpu_preprocessing_check(sample_count=6, batch_size=2, export_root=None):
+def run_cpu_preprocessing_check(sample_count=6, batch_size=2, export_root=None, write_report=True):
     started = time.time()
     pin = pin_metadata()
     tokenizer, processor = load_processors()
@@ -318,5 +318,6 @@ def run_cpu_preprocessing_check(sample_count=6, batch_size=2, export_root=None):
             "The official Qwen chat template emits an empty think block in the assistant prefix; that prefix is fully masked. Supervision starts at the canonical compact action and includes the template end boundary.",
         ],
     }
-    write_json_atomic(REPORTS_ROOT / "preprocessing-compatibility.json", report)
+    if write_report:
+        write_json_atomic(REPORTS_ROOT / "preprocessing-compatibility.json", report)
     return report

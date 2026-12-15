@@ -293,7 +293,7 @@ def collect_workbench_episode(seed=150000, episode_id=None):
         recent = []
         control_cache = {}
         for step, action in enumerate(planned, 1):
-            obs = capture_screen(episode_dir, episode_id, step)
+            obs = capture_screen(episode_dir, episode_id, step, ax_owner="NativeWorkbench")
             obs["controls"] = native_controls(obs, GLOBAL_CONTROL_CACHE)
             write_json_atomic(episode_dir / "observations" / f"{obs['frame_id']}.json", obs)
             control_map = {c["key"]: c for c in obs["controls"]}

@@ -334,3 +334,56 @@ class CrossVariantTests(unittest.TestCase):
             self.assertTrue(task["replacement_text"])
             self.assertTrue(task["instruction"])
         self.assertEqual(len(families), len(CROSS_VARIANTS))
+
+
+class ActionLineAndFeedbackTests(unittest.TestCase):
+    def test_line_dsl_roundtrip_and_dispatcher_contract(self):
+        from action_line import action_line_to_json, parse_action_line, roundtrip_action_line, serialize_action_line
+        from action_contract import dispatcher_mapping
+        action = {"op": "shortcut", "keys": ["cmd", "s"], "release": "all", "hold_ms": 20}
+        line = serialize_action_line(action)
+        self.assertTrue(roundtrip_action_line(action))
+        self.assertEqual(parse_action_line(line), action)
+        self.assertIn('"op":"shortcut"', action_line_to_json(line))
+        self.assertEqual(dispatcher_mapping(action)["channel"], "keyboard.shortcut")
+
+    def test_key_down_up_are_valid_actions(self):
+        from action_contract import dispatcher_mapping, roundtrip_action
+        for op in ("key_down", "key_up"):
+            action = {"op": op, "key": "cmd"}
+            self.assertTrue(roundtrip_action(action))
+            self.assertEqual(dispatcher_mapping(action)["channel"], "keyboard." + op)
+
+    def test_execution_feedback_shape(self):
+        from feedback import execution_feedback, step_outcome
+        outcome = step_outcome(1, {"op": "click"}, True, dispatch_ms=12)
+        feedback = execution_feedback([outcome], {"interrupted": True, "kind": "stale_frame", "stale_actions_dropped": 2, "requires_reobservation": True})
+        self.assertEqual(feedback["recent_step_outcomes"][0]["result"], "state_verified")
+        self.assertTrue(feedback["interruption"]["requires_reobservation"])
+
+    def test_browser_annotation_marks_ready_state_and_cursor_contract(self):
+        from feedback import annotate_browser_observation
+        obs = {"frame_id": "f", "size_px": [100, 100]}
+        annotate_browser_observation(obs, ready_state="loading")
+        self.assertEqual(obs["frame_state"], "transient")
+        self.assertIn("cursor", obs)
+        self.assertEqual(obs["held_modifiers"], [])
+
+    def test_ax_control_transform_uses_window_crop(self):
+        from axflatten import flattened_controls
+        flattened = {"nodes": [{"key": "0.1", "role": "button", "label": "Save", "box": [260, 588, 360, 620], "depth": 1}]}
+        obs = {"frame_id": "frame", "size_px": [650, 392], "source_size_px": [650, 392], "capture_window_bounds": [260, 588, 650, 392]}
+        controls = flattened_controls(flattened, obs)
+        self.assertEqual(controls[0]["box"], [0.0, 0.0, 100.0, 32.0])
+        self.assertTrue(controls[0]["ref"])
+
+    def test_line_dsl_view_uses_compact_action_contract(self):
+        from training_views import rows_for_view
+        rec = {
+            "decision_id": "d", "episode_id": "e", "step": 1,
+            "input": {"goal": "g", "recent": [], "observation": {"image": "m", "controls": []}},
+            "target": {"op": "press_key", "key": "enter"}, "task": {},
+        }
+        row = rows_for_view([rec], "line_dsl")[0]
+        self.assertEqual(row["action"], 'press_key key="enter"')
+        self.assertEqual(row["action_contract"], "slipstream.action_line.v1")
