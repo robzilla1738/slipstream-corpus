@@ -68,6 +68,7 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         content.addSubview(title)
         var y = height - 78
         var firstTextInput: NSTextField?
+        var textInputs: [NSTextField] = []
         for field in spec.fields {
             let label = NSTextField(labelWithString: field.label)
             label.frame = NSRect(x: 24, y: y + 5, width: 165, height: 20)
@@ -79,6 +80,7 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                 input.stringValue = field.initial ?? ""
                 input.delegate = self
                 if firstTextInput == nil { firstTextInput = input }
+                textInputs.append(input)
                 content.addSubview(input)
                 values[field.key] = field.initial ?? ""
             } else if field.type == "radio" {
@@ -104,6 +106,9 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                 values[field.key] = field.initial_bool ?? false
             }
             y -= 42
+        }
+        for index in 0..<textInputs.count {
+            textInputs[index].nextKeyView = textInputs[(index + 1) % textInputs.count]
         }
         let validate = NSButton(title: spec.validate_label, target: self, action: #selector(validatePressed))
         validate.frame = NSRect(x: 255, y: 24, width: 110, height: 30)
