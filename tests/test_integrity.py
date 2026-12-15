@@ -104,6 +104,13 @@ class IntegrityTests(unittest.TestCase):
         self.assertNotIn("PENDING-CODE", task["expected_content"])
         self.assertIn("closing line", task["expected_content"])
 
+    def test_eval_workflow_spec_seeds_are_unique(self):
+        from evalpack import generate_workflow_specs
+        cases, _answers = generate_workflow_specs()
+        seeds = [c["seed"] for c in cases]
+        self.assertEqual(len(seeds), len(set(seeds)))
+        self.assertEqual(len(cases), 2000)
+
 
 if __name__ == "__main__":
     unittest.main()

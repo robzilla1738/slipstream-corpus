@@ -282,6 +282,10 @@ def collect_textedit_episode(seed=7000, episode_id=None):
     except Exception as exc:
         error = "".join(traceback.format_exception_only(type(exc), exc)).strip()
     ended = utc_now()
+    if decisions and not final_ok:
+        for rec in decisions:
+            rec["audit_only"]["episode_verified"] = False
+            rec["audit_only"]["grade"] = "C"
     if decisions:
         payload = "".join(json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n" for row in decisions).encode("utf-8")
         write_bytes_atomic(episode_dir / "decisions.jsonl", payload)

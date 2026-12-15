@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 state/
 logs/
+data/
 data/blobs/
 data/episodes/
 data/quarantine/

@@ -14,19 +14,20 @@ def generate_grid_task(seed, episode_id=None):
     rng = random.Random(seed)
     episode_id = episode_id or f"webgrid-{seed:08x}"
     rows = []
-    target_index = seed % 18
-    target_id = f"RFI-{seed % 90:02d}-{target_index + 1:03d}"
-    target_status = GRID_STATUSES[(seed // 4 + 1) % len(GRID_STATUSES)]
+    target_index = rng.randrange(18)
+    id_prefix = rng.randrange(900)
+    target_id = f"RFI-{id_prefix:02d}-{target_index + 1:03d}"
+    target_status = GRID_STATUSES[rng.randrange(len(GRID_STATUSES))]
     target_note = f"Confirm response with lead {seed % 7 + 1} before Friday."
     for i in range(18):
-        rid = f"RFI-{seed % 90:02d}-{i + 1:03d}"
-        status = GRID_STATUSES[(seed + i) % len(GRID_STATUSES)]
+        rid = f"RFI-{id_prefix:02d}-{i + 1:03d}"
+        status = GRID_STATUSES[rng.randrange(len(GRID_STATUSES))]
         if i == target_index and status == target_status:
             status = GRID_STATUSES[(GRID_STATUSES.index(target_status) + 1) % len(GRID_STATUSES)]
         rows.append({
             "id": rid,
-            "title": TITLES[(i + seed) % len(TITLES)] + f" {1 + (i % 3)}",
-            "trade": TRADES[(seed + i * 2) % len(TRADES)],
+            "title": rng.choice(TITLES) + f" {1 + rng.randrange(4)}",
+            "trade": rng.choice(TRADES),
             "status": status,
             "note": "",
         })
@@ -144,6 +145,10 @@ def collect_grid_episode(seed, headless=True, actor="scripted_expert", episode_i
         error = "".join(traceback.format_exception_only(type(exc), exc)).strip()
     finally:
         server.shutdown(); server.server_close()
+    if decisions and not final_ok:
+        for rec in decisions:
+            rec["audit_only"]["episode_verified"] = False
+            rec["audit_only"]["grade"] = "C"
     if decisions:
         write_bytes_atomic(episode_dir / "decisions.jsonl", "".join(json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n" for row in decisions).encode("utf-8"))
     summary = {"schema_version": "slipstream.episode.v1", "episode_id": episode_id, "task": {k: task[k] for k in ("family", "seed", "instruction", "target_id", "target_status", "leakage_group", "split_group")}, "actor": actor, "start": started, "end": utc_now(), "termination_reason": "complete" if final_ok else ("error" if error else "verification_failed"), "final_verdict": "pass" if final_ok else "fail", "error": error, "decision_count": len(decisions), "accepted_decision_count": len(decisions) if final_ok else 0, "grade_counts": {"A": len(decisions) if final_ok else 0, "C": 0 if final_ok else len(decisions)}, "timings": timings}

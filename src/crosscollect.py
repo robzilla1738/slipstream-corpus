@@ -128,6 +128,10 @@ def collect_cross_episode(seed=100000, episode_id=None):
         error = "".join(traceback.format_exception_only(type(exc), exc)).strip()
     finally:
         server.shutdown(); server.server_close()
+    if decisions and not final_ok:
+        for rec in decisions:
+            rec["audit_only"]["episode_verified"] = False
+            rec["audit_only"]["grade"] = "C"
     if decisions:
         write_bytes_atomic(episode_dir / "decisions.jsonl", "".join(json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n" for row in decisions).encode())
     summary = {"schema_version": "slipstream.episode.v1", "episode_id": episode_id, "task": {k: task[k] for k in ("family", "seed", "instruction", "leakage_group", "split_group")}, "actor": "scripted_expert", "start": started, "end": utc_now(), "termination_reason": "complete" if final_ok else ("error" if error else "verification_failed"), "final_verdict": "pass" if final_ok else "fail", "error": error, "decision_count": len(decisions), "accepted_decision_count": len(decisions) if final_ok else 0, "grade_counts": {"A": len(decisions) if final_ok else 0, "C": 0 if final_ok else len(decisions)}, "timings": timings, "fixture": {"target": str(target.relative_to(PROJECT_ROOT)), "neighbor": str(neighbor.relative_to(PROJECT_ROOT))}}

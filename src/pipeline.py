@@ -92,6 +92,7 @@ def scan_and_index(conn=None, full=False):
     errors = []
     rows = []
     state_updates = []
+    changed_episode_ids = set()
     episode_paths = list(iter_episode_dirs() or [])
     existing_states = {}
     if not full:
@@ -110,6 +111,8 @@ def scan_and_index(conn=None, full=False):
             stats["skipped_unchanged_episodes"] += 1
             continue
         summary, decisions = load_episode(epdir)
+        if decisions and prior:
+            changed_episode_ids.add(decisions[0].get("episode_id"))
         ep_pass = summary.get("final_verdict") in ("pass", "curated")
         episode_errors_by_step = defaultdict(list)
         steps = [r.get("step") for r in decisions]
@@ -136,8 +139,8 @@ def scan_and_index(conn=None, full=False):
                 errs.append("duplicate:dedup_key")
             batch_ids.add(decision_id); batch_dedup.add(dedup_key)
             if decision_id and dedup_key and not (full or scan_state_empty):
-                existing = conn.execute("SELECT decision_id FROM decisions_index WHERE decision_id=? OR dedup_hash=? LIMIT 1", (decision_id, dedup_key)).fetchone()
-                if existing:
+                existing = conn.execute("SELECT decision_id,episode_id FROM decisions_index WHERE decision_id=? OR dedup_hash=? LIMIT 1", (decision_id, dedup_key)).fetchone()
+                if existing and existing["episode_id"] != rec.get("episode_id"):
                     errs.append("duplicate:already_indexed")
             if errs:
                 stats["invalid"] += 1
@@ -150,7 +153,10 @@ def scan_and_index(conn=None, full=False):
                 "decision_id": rec["decision_id"], "episode_id": rec["episode_id"], "split": split, "grade": grade,
                 "family": rec["task"].get("family"), "primary_origin": rec["provenance"].get("primary_origin"),
                 "dedup_hash": rec["dedup"]["key"], "frame_hash": rec["input"]["observation"].get("image_sha256"),
-                "target_hash": stable_hash(rec["target"]), "path": str((epdir / "decisions.jsonl").relative_to(PROJECT_ROOT)),
+                "target_hash": stable_hash(rec["target"]), "goal_hash": stable_hash(" ".join(str(rec.get("input", {}).get("goal", "")).lower().split())),
+                "leakage_group": rec["task"].get("leakage_group") or rec["task"].get("split_group") or rec.get("episode_id"),
+                "task_seed": rec["task"].get("seed"),
+                "path": str((epdir / "decisions.jsonl").relative_to(PROJECT_ROOT)),
                 "export_eligible": 1 if ep_pass and grade in ("A", "B") else 0,
             }
             ep_rows.append(row)
@@ -174,13 +180,16 @@ def scan_and_index(conn=None, full=False):
         # agree; after that scans are incremental.
         if full or scan_state_empty:
             conn.execute("DELETE FROM decisions_index")
+        elif changed_episode_ids:
+            for episode_id in changed_episode_ids:
+                conn.execute("DELETE FROM decisions_index WHERE episode_id=?", (episode_id,))
         for row in rows:
             conn.execute(
-                """INSERT INTO decisions_index(decision_id,episode_id,split,grade,family,primary_origin,dedup_hash,frame_hash,target_hash,path,export_eligible,created_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                """INSERT INTO decisions_index(decision_id,episode_id,split,grade,family,primary_origin,dedup_hash,frame_hash,target_hash,goal_hash,leakage_group,task_seed,path,export_eligible,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     row["decision_id"], row["episode_id"], row["split"], row["grade"], row["family"], row["primary_origin"],
-                    row["dedup_hash"], row["frame_hash"], row["target_hash"], row["path"], row["export_eligible"], utc_now(),
+                    row["dedup_hash"], row["frame_hash"], row["target_hash"], row["goal_hash"], row["leakage_group"], row["task_seed"], row["path"], row["export_eligible"], utc_now(),
                 ),
             )
         for st in state_updates:
@@ -189,6 +198,49 @@ def scan_and_index(conn=None, full=False):
                    VALUES(?,?,?,?,?,?,?,?,?)""",
                 (st["episode_path"], st["episode_mtime"], st["decisions_mtime"], st["decisions_size"], utc_now(), st["record_count"], st["valid_count"], st["invalid_count"], st["status"]),
             )
+        # Resolve cross-split duplicate clusters conservatively in favor of
+        # holdout partitions. Resolution is at leakage-group granularity so
+        # complete related episode lineages stay together; individual steps are
+        # never split. Frames and exact normalized goals both define duplicate
+        # clusters. Iterate because one group move can connect further clusters.
+        resolved = 0
+        conflict_keys = set()
+        for _round in range(20):
+            def conflict_rows(column):
+                return conn.execute(
+                    f"""SELECT {column} key,GROUP_CONCAT(DISTINCT split) splits FROM decisions_index
+                       WHERE {column} IS NOT NULL AND {column}!='' GROUP BY {column} HAVING COUNT(DISTINCT split)>1"""
+                ).fetchall()
+            direct_groups = conflict_rows("leakage_group")
+            frame_conflicts = conflict_rows("frame_hash")
+            goal_conflicts = conflict_rows("goal_hash")
+            if not direct_groups and not frame_conflicts and not goal_conflicts:
+                break
+            groups_to_move = {}
+            for c in direct_groups:
+                conflict_keys.add(("group", c["key"]))
+                groups_to_move[c["key"]] = set((c["splits"] or "").split(","))
+            for column, rows in (("frame_hash", frame_conflicts), ("goal_hash", goal_conflicts)):
+                for c in rows:
+                    conflict_keys.add((column, c["key"]))
+                    splits = set((c["splits"] or "").split(","))
+                    for g in conn.execute(f"SELECT DISTINCT leakage_group FROM decisions_index WHERE {column}=?", (c["key"],)).fetchall():
+                        key = g["leakage_group"]
+                        if key:
+                            groups_to_move.setdefault(key, set()).update(splits)
+            for group, splits in groups_to_move.items():
+                chosen = "eval" if "eval" in splits else ("dev" if "dev" in splits else "train")
+                resolved += conn.execute("UPDATE decisions_index SET split=? WHERE leakage_group=? AND split!=?", (chosen, group, chosen)).rowcount
+        stats["split_duplicate_conflicts"] = len(conflict_keys)
+        stats["split_rows_moved_to_holdout"] = resolved
+        if resolved:
+            # Export shards are immutable by split. A late conservative split
+            # reassignment therefore invalidates the current incremental export
+            # and forces a clean rebuild rather than silently retaining leakage.
+            conn.execute("DELETE FROM exported_decisions")
+            conn.execute("DELETE FROM export_shards")
+            conn.execute("DELETE FROM export_media")
+            log_event(conn, "export_invalidated_by_split_reassignment", {"rows_moved": resolved, "conflicts": len(conflict_keys)}, level="warning")
         log_event(conn, "scan_indexed", {"stats": dict(stats), "error_count": len(errors), "incremental": not full})
         conn.execute("COMMIT")
     except Exception:
@@ -202,11 +254,11 @@ def scan_and_index(conn=None, full=False):
 
 def decision_index_counts(conn=None):
     conn = conn or connect()
-    rows = conn.execute("SELECT split,grade,primary_origin,COUNT(*) n FROM decisions_index GROUP BY split,grade,primary_origin").fetchall()
-    total = conn.execute("SELECT COUNT(*) n FROM decisions_index").fetchone()["n"]
-    episodes = conn.execute("SELECT COUNT(DISTINCT episode_id) n FROM decisions_index").fetchone()["n"]
-    frames = conn.execute("SELECT COUNT(DISTINCT frame_hash) n FROM decisions_index").fetchone()["n"]
-    families = conn.execute("SELECT COUNT(DISTINCT family) n FROM decisions_index").fetchone()["n"]
+    rows = conn.execute("SELECT split,grade,primary_origin,COUNT(*) n FROM decisions_index WHERE export_eligible=1 GROUP BY split,grade,primary_origin").fetchall()
+    total = conn.execute("SELECT COUNT(*) n FROM decisions_index WHERE export_eligible=1").fetchone()["n"]
+    episodes = conn.execute("SELECT COUNT(DISTINCT episode_id) n FROM decisions_index WHERE export_eligible=1").fetchone()["n"]
+    frames = conn.execute("SELECT COUNT(DISTINCT frame_hash) n FROM decisions_index WHERE export_eligible=1").fetchone()["n"]
+    families = conn.execute("SELECT COUNT(DISTINCT family) n FROM decisions_index WHERE export_eligible=1").fetchone()["n"]
     return {
         "decisions": total,
         "episodes": episodes,
@@ -216,36 +268,57 @@ def decision_index_counts(conn=None):
     }
 
 
-def split_leakage_audit():
-    group_splits = defaultdict(set)
-    goal_splits = defaultdict(set)
-    frame_splits = defaultdict(set)
-    target_reuse = Counter()
-    total = 0
-    for epdir in iter_episode_dirs() or []:
-        _summary, decisions = load_episode(epdir)
-        for rec in decisions:
-            group = rec.get("task", {}).get("leakage_group") or rec.get("task", {}).get("split_group") or rec.get("episode_id")
-            split = split_for_group(rec.get("task", {}).get("split_group", rec.get("episode_id", "unknown")))
-            group_splits[group].add(split)
-            goal = " ".join(str(rec.get("input", {}).get("goal", "")).lower().split())
-            if goal:
-                goal_splits[goal].add(split)
-            frame_splits[rec.get("input", {}).get("observation", {}).get("image_sha256")].add(split)
-            target_reuse[stable_hash(rec.get("target"))] += 1
-            total += 1
-    cross_groups = sorted(g for g, s in group_splits.items() if len(s) > 1)
-    cross_goals = sorted(g for g, s in goal_splits.items() if len(s) > 1)
-    cross_frames = sorted(g for g, s in frame_splits.items() if g and len(s) > 1)
-    repeated_target_rows = sum(n for n in target_reuse.values() if n > 1)
+def split_leakage_audit(conn=None):
+    """Database-backed train/dev/eval leakage audit plus evaluation-pack disjointness."""
+    conn = conn or connect()
+    migrate(conn)
+    def conflicts(column):
+        rows = conn.execute(
+            f"""SELECT {column} key,GROUP_CONCAT(DISTINCT split) splits,COUNT(*) n FROM decisions_index
+                WHERE {column} IS NOT NULL AND {column}!='' GROUP BY {column} HAVING COUNT(DISTINCT split)>1"""
+        ).fetchall()
+        return [dict(r) for r in rows]
+    cross_groups = conflicts("leakage_group")
+    cross_goals = conflicts("goal_hash")
+    cross_frames = conflicts("frame_hash")
+    repeated = conn.execute("SELECT COUNT(*) n,SUM(n) rows FROM (SELECT target_hash,COUNT(*) n FROM decisions_index GROUP BY target_hash HAVING n>1)").fetchone()
+    groups_checked = conn.execute("SELECT COUNT(DISTINCT leakage_group) n FROM decisions_index").fetchone()["n"]
+
+    eval_file = DATA_ROOT / "exports" / "evaluation" / "cases.jsonl"
+    eval_cases = read_jsonl(eval_file) if eval_file.exists() else []
+    train_frames = {r["frame_hash"] for r in conn.execute("SELECT DISTINCT frame_hash FROM decisions_index WHERE split='train' AND frame_hash IS NOT NULL").fetchall()}
+    train_goals = {r["goal_hash"] for r in conn.execute("SELECT DISTINCT goal_hash FROM decisions_index WHERE split='train' AND goal_hash IS NOT NULL").fetchall()}
+    train_groups = {r["leakage_group"] for r in conn.execute("SELECT DISTINCT leakage_group FROM decisions_index WHERE split='train' AND leakage_group IS NOT NULL").fetchall()}
+    train_episodes = {r["episode_id"] for r in conn.execute("SELECT DISTINCT episode_id FROM decisions_index WHERE split='train'").fetchall()}
+    train_seeds = {r["task_seed"] for r in conn.execute("SELECT DISTINCT task_seed FROM decisions_index WHERE split='train' AND task_seed IS NOT NULL").fetchall()}
+    eval_frames = {c.get("image_sha256") for c in eval_cases if c.get("image_sha256")}
+    eval_goals = {stable_hash(" ".join(str(c.get("prompt", "")).lower().split())) for c in eval_cases}
+    eval_groups = {c.get("leakage_group") for c in eval_cases if c.get("leakage_group")}
+    eval_episodes = {str((c.get("reset_recipe") or {}).get("episode_id")) for c in eval_cases if (c.get("reset_recipe") or {}).get("episode_id")}
+    eval_seeds = {c.get("seed") for c in eval_cases if c.get("seed") is not None}
+    eval_disjoint = {
+        "cases_checked": len(eval_cases),
+        "frame_overlap": len(train_frames & eval_frames),
+        "exact_goal_overlap": len(train_goals & eval_goals),
+        "leakage_group_overlap": len(train_groups & eval_groups),
+        "episode_lineage_overlap": len(train_episodes & eval_episodes),
+        "seed_overlap": len(train_seeds & eval_seeds),
+        "duplicate_eval_seeds": len(eval_cases) != len(eval_seeds),
+    }
+    eval_disjoint["pass"] = bool(eval_cases) and not any(eval_disjoint[k] for k in ("frame_overlap", "exact_goal_overlap", "leakage_group_overlap", "episode_lineage_overlap", "seed_overlap")) and not eval_disjoint["duplicate_eval_seeds"]
     return {
-        "groups_checked": len(group_splits),
+        "groups_checked": groups_checked,
         "cross_split_leakage_groups": len(cross_groups),
         "cross_split_exact_goals": len(cross_goals),
         "cross_split_exact_frames": len(cross_frames),
-        "repeated_target_rows": repeated_target_rows,
-        "examples": {"groups": cross_groups[:10], "goals": cross_goals[:10], "frames": cross_frames[:10]},
-        "pass": not cross_groups and not cross_frames,
+        "repeated_target_rows": repeated["rows"] or 0,
+        "examples": {
+            "groups": [x["key"] for x in cross_groups[:10]],
+            "goals": [x["key"] for x in cross_goals[:10]],
+            "frames": [x["key"] for x in cross_frames[:10]],
+        },
+        "evaluation_disjointness": eval_disjoint,
+        "pass": not cross_groups and not cross_frames and not cross_goals and eval_disjoint["pass"],
     }
 
 
@@ -595,8 +668,8 @@ def audit_corpus():
     conn = connect()
     scan = scan_and_index(conn)
     counts = decision_index_counts(conn)
-    grade_a = conn.execute("SELECT COUNT(*) n FROM decisions_index WHERE grade='A'").fetchone()["n"]
-    train = conn.execute("SELECT COUNT(*) n FROM decisions_index WHERE split='train'").fetchone()["n"]
+    grade_a = conn.execute("SELECT COUNT(*) n FROM decisions_index WHERE grade='A' AND export_eligible=1").fetchone()["n"]
+    train = conn.execute("SELECT COUNT(*) n FROM decisions_index WHERE split='train' AND export_eligible=1").fetchone()["n"]
     total = counts["decisions"] or 1
     coverage = {
         "families": counts["families"],
@@ -633,8 +706,8 @@ def audit_corpus():
             "review_gallery_present": bool(gallery.get("families")),
             "train_target_met": train >= TRAIN_TARGET,
             "grade_a_80_percent": (grade_a / total) >= 0.8,
-            "eval_pack_4000": False,
-            "cpu_preprocessing_verified": False,
+            "eval_pack_4000": (read_json(DATA_ROOT / "exports" / "evaluation" / "manifest.json", {}) or {}).get("case_count") == EVAL_TARGET and (read_json(DATA_ROOT / "exports" / "evaluation" / "manifest.json", {}) or {}).get("evaluator_selftest_pass") is True,
+            "cpu_preprocessing_verified": (read_json(REPORTS_ROOT / "preprocessing-compatibility.json", {}) or {}).get("cpu_preprocessing_verified") is True,
         },
     }
     write_json_atomic(REPORTS_ROOT / "audit.json", result)

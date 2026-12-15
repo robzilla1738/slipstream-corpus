@@ -14,13 +14,14 @@ FAMILY_CAPS = {
     "controlled_web_change_order_form": 20000,
     "controlled_web_rfi_grid": 20000,
     "public_web_trace": 60000,
-    "native_textedit_document_edit": 350000,
+    "native_mac_textedit_documents": 200000,
+    "native_finder_file_rename": 150000,
     "cross_app_browser_textedit_handoff": 150000,
 }
 
 
 def family_counts(conn):
-    rows = conn.execute("SELECT family,grade,COUNT(*) n FROM decisions_index GROUP BY family,grade").fetchall()
+    rows = conn.execute("SELECT family,grade,COUNT(*) n FROM decisions_index WHERE export_eligible=1 GROUP BY family,grade").fetchall()
     counts = {}
     for r in rows:
         counts.setdefault(r["family"] or "unknown", 0)
@@ -37,6 +38,7 @@ def plan_next_jobs(conn):
     form_seed = int(state.get("next_form_seed", 50000))
     grid_seed = int(state.get("next_grid_seed", 70000))
     native_seed = int(state.get("next_native_seed", 90000))
+    finder_seed = int(state.get("next_finder_seed", 120000))
     cross_seed = int(state.get("next_cross_seed", 100000))
 
     planned = []
@@ -45,7 +47,8 @@ def plan_next_jobs(conn):
     form_n = counts.get("controlled_web_change_order_form", 0)
     grid_n = counts.get("controlled_web_rfi_grid", 0)
     public_n = counts.get("public_web_trace", 0)
-    native_n = counts.get("native_textedit_document_edit", 0)
+    native_n = counts.get("native_mac_textedit_documents", 0)
+    finder_n = counts.get("native_finder_file_rename", 0)
     cross_n = counts.get("cross_app_browser_textedit_handoff", 0)
 
     # Milestone-paced batches: large enough to amortize verification/export,
@@ -73,18 +76,30 @@ def plan_next_jobs(conn):
         planned.append({"job_type": "ingest_webchain", "job_key": key, "max_decisions": 100})
         deps.append(key)
 
+    eval_manifest = read_json(PROJECT_ROOT / "data" / "exports" / "evaluation" / "manifest.json", {}) or {}
+    if eval_manifest.get("case_count") != 4000 or eval_manifest.get("evaluator_selftest_pass") is not True:
+        key = enqueue(conn, "build_eval_pack", {"workers": 6, "planner_cycle": cycle}, priority=16)
+        planned.append({"job_type": "build_eval_pack", "job_key": key, "case_target": 4000})
+        deps.append(key)
+
     # Keep native liveness exercised every cycle without letting the single
     # visible desktop actor starve browser collection. Scaling native requires
     # additional application families and longer uninterrupted runtime.
-    if native_n < FAMILY_CAPS["native_textedit_document_edit"]:
-        episodes = 15
+    if native_n < FAMILY_CAPS["native_mac_textedit_documents"]:
+        episodes = 10
         key = enqueue(conn, "collect_native_textedit", {"episodes": episodes, "start_seed": native_seed, "planner_cycle": cycle}, priority=13)
         planned.append({"job_type": "collect_native_textedit", "job_key": key, "episodes": episodes, "start_seed": native_seed})
         deps.append(key)
         native_seed += episodes * 31 + 1000
+    if finder_n < FAMILY_CAPS["native_finder_file_rename"]:
+        episodes = 6
+        key = enqueue(conn, "collect_native_finder", {"episodes": episodes, "start_seed": finder_seed, "planner_cycle": cycle}, priority=14)
+        planned.append({"job_type": "collect_native_finder", "job_key": key, "episodes": episodes, "start_seed": finder_seed})
+        deps.append(key)
+        finder_seed += episodes * 41 + 1000
     if cross_n < FAMILY_CAPS["cross_app_browser_textedit_handoff"]:
         episodes = 4
-        key = enqueue(conn, "collect_cross_handoff", {"episodes": episodes, "start_seed": cross_seed, "planner_cycle": cycle}, priority=14)
+        key = enqueue(conn, "collect_cross_handoff", {"episodes": episodes, "start_seed": cross_seed, "planner_cycle": cycle}, priority=15)
         planned.append({"job_type": "collect_cross_handoff", "job_key": key, "episodes": episodes, "start_seed": cross_seed})
         deps.append(key)
         cross_seed += episodes * 37 + 1000
@@ -114,6 +129,7 @@ def plan_next_jobs(conn):
         "next_form_seed": form_seed,
         "next_grid_seed": grid_seed,
         "next_native_seed": native_seed,
+        "next_finder_seed": finder_seed,
         "next_cross_seed": cross_seed,
         "updated_at": utc_now(),
         "last_counts": counts,

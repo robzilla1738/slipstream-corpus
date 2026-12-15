@@ -68,6 +68,9 @@ def migrate(conn: sqlite3.Connection) -> None:
           dedup_hash TEXT NOT NULL,
           frame_hash TEXT,
           target_hash TEXT,
+          goal_hash TEXT,
+          leakage_group TEXT,
+          task_seed INTEGER,
           path TEXT NOT NULL,
           export_eligible INTEGER NOT NULL DEFAULT 0,
           created_at TEXT NOT NULL
@@ -123,6 +126,18 @@ def migrate(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_export_shards_split ON export_shards(split);
         """
     )
+    try:
+        conn.execute("ALTER TABLE decisions_index ADD COLUMN goal_hash TEXT")
+    except sqlite3.OperationalError:
+        pass
+    try:
+        conn.execute("ALTER TABLE decisions_index ADD COLUMN leakage_group TEXT")
+    except sqlite3.OperationalError:
+        pass
+    try:
+        conn.execute("ALTER TABLE decisions_index ADD COLUMN task_seed INTEGER")
+    except sqlite3.OperationalError:
+        pass
     conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)", (str(SCHEMA_VERSION),))
 
 

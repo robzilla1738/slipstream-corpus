@@ -180,6 +180,18 @@ def execute_job(conn, row):
         if not result.get("ok"):
             raise RuntimeError(f"native collection failed: {result}")
         return result, {"accepted_decisions": result.get("decisions", 0)}, {}
+    if job_type == "build_eval_pack":
+        evalpack = fresh_module("evalpack")
+        result = evalpack.build_eval_pack(workers=int(config.get("workers", 6)))
+        if not result.get("selftest_pass") or result.get("case_count") != 4000:
+            raise RuntimeError(f"evaluation pack build failed: {result}")
+        return result, {"eval_cases": result.get("case_count", 0)}, {}
+    if job_type == "collect_native_finder":
+        native_finder = fresh_module("native_finder")
+        result = native_finder.collect_finder_batch(episodes=int(config.get("episodes", 3)), start_seed=int(config.get("start_seed", config.get("seed", 120000))))
+        if result.get("accepted_decisions", 0) <= 0:
+            raise RuntimeError(f"native Finder collection batch failed: {result}")
+        return result, {"accepted_decisions": result.get("accepted_decisions", 0)}, {}
     if job_type == "collect_cross_handoff":
         crosscollect = fresh_module("crosscollect")
         if config.get("episodes"):
@@ -362,6 +374,13 @@ def cmd_verify_export(args):
     return 0 if result.get("pass") else 1
 
 
+def cmd_build_eval(args):
+    from evalpack import build_eval_pack
+    result = build_eval_pack(workers=args.workers)
+    print_json(result)
+    return 0 if result.get("selftest_pass") else 1
+
+
 def cmd_preprocess_check(args):
     from qwen_preprocess import run_cpu_preprocessing_check
     result = run_cpu_preprocessing_check(sample_count=args.sample_count, batch_size=args.batch_size)
@@ -435,6 +454,9 @@ def build_parser():
     ve.add_argument("--sample-only", action="store_true")
     ve.set_defaults(fn=cmd_verify_export)
     sub.add_parser("audit").set_defaults(fn=cmd_audit)
+    be = sub.add_parser("build-eval")
+    be.add_argument("--workers", type=int, default=6)
+    be.set_defaults(fn=cmd_build_eval)
     sub.add_parser("release").set_defaults(fn=cmd_release)
     pc = sub.add_parser("preprocess-check")
     pc.add_argument("--sample-count", type=int, default=6)

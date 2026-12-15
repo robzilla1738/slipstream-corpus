@@ -179,6 +179,10 @@ def collect_form_episode(seed, headless=True, actor="scripted_expert", episode_i
     finally:
         server.shutdown(); server.server_close()
     ended = utc_now()
+    if decisions and not final_ok:
+        for rec in decisions:
+            rec["audit_only"]["episode_verified"] = False
+            rec["audit_only"]["grade"] = "C"
     if decisions:
         payload = "".join(json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n" for row in decisions).encode("utf-8")
         write_bytes_atomic(episode_dir / "decisions.jsonl", payload)
