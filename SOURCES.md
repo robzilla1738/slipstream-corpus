@@ -19,8 +19,8 @@ Status: incomplete. Machine-readable source receipts live under local `data/sour
 - Revision: `c6195ff35021eebb35b1335893c2b6aa824aeadf`
 - License evidence inspected: upstream README/license metadata, MIT lineage from vyokky/GUI-360
 - Adapter: `src/import_gui360.py`
-- Use: grade-B curated public desktop decisions from official `desktop/use/train` parquet shards after image/action alignment, supported-action parsing, coordinate scaling, sensitive-input rejection and OCR/pattern privacy screening
-- Modifications: images normalized to WebP max width 768; inline reasoning and assistant prose are not imported; terminal Done messages become compact `report_result` targets; unsupported or sensitive steps are skipped or quarantined
+- Use: grade-B curated public desktop decisions from official `desktop/use/train` and `desktop/grounding.point/train` parquet shards after image/action alignment, supported-action parsing, normalized-coordinate scaling, sensitive-input rejection and OCR/pattern privacy screening
+- Modifications: images normalized to WebP max width 768; inline reasoning and assistant prose are not imported; terminal Done messages become compact `report_result` targets; folded grounding members are unfolded; unsupported or sensitive steps are skipped or quarantined
 - Attribution: GUI-360 authors and cua-lite converters
 
 ## Explicitly excluded

@@ -33,6 +33,23 @@ def hf_download(filename):
     return Path(hf_hub_download(DATASET, filename=filename, revision=REVISION, repo_type="dataset"))
 
 
+def evict_hf_file(path):
+    try:
+        blob = path.resolve(strict=True)
+    except Exception:
+        blob = None
+    try:
+        if path.is_symlink():
+            path.unlink()
+    except Exception:
+        pass
+    try:
+        if blob and blob.exists() and "blobs" in blob.parts:
+            blob.unlink()
+    except Exception:
+        pass
+
+
 def ensure_receipt():
     receipt_dir = DATA_ROOT / "source" / "gui360"
     receipt_dir.mkdir(parents=True, exist_ok=True)
@@ -61,11 +78,14 @@ def quarantine(reason, payload):
 
 
 def scaled_point(point, scale, width, height):
+    # cua-lite/GUI-360 documents coordinates as normalized [0, 1000] integers,
+    # independent of the source screenshot resolution. Convert directly into
+    # the stored image's pixel coordinate space.
     if not isinstance(point, list) or len(point) != 2:
         return None
     try:
-        x = round(float(point[0]) * scale, 3)
-        y = round(float(point[1]) * scale, 3)
+        x = round(float(point[0]) / 1000.0 * width, 3)
+        y = round(float(point[1]) / 1000.0 * height, 3)
     except Exception:
         return None
     if x < 0 or y < 0 or x >= width or y >= height:
@@ -134,7 +154,7 @@ def compact_target(target):
 
 def episode_id_for(trajectory_id, row_index):
     clean = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(trajectory_id or "unknown")).strip("-") or "unknown"
-    return f"gui360-{clean[:72]}-{stable_hash({'trajectory': trajectory_id, 'row': row_index})[:8]}"
+    return f"gui360-{clean[:66]}-{stable_hash({'trajectory': trajectory_id, 'row': row_index, 'adapter': 2})[:8]}-a2"
 
 
 def convert_trajectory(row, row_index, shard_name, max_steps=None):
@@ -205,7 +225,7 @@ def convert_trajectory(row, row_index, shard_name, max_steps=None):
             "image_sha256": blob["sha256"],
             "size_px": [width, height],
             "pixel_density": 1,
-            "coordinate_space": {"origin": "top-left", "units": "image_pixels", "box_format": "[left,top,right,bottom)", "normalization": "source_pixels_scaled_to_image_pixels"},
+            "coordinate_space": {"origin": "top-left", "units": "image_pixels", "box_format": "[left,top,right,bottom)", "normalization": "gui360_normalized_0_1000_scaled_to_image_pixels"},
             "controls": [],
             "environment": {"os": others.get("os"), "application_domain": others.get("source_id"), "resolution": others.get("resolution")},
             "capture_monotonic_ms": None,
@@ -231,6 +251,7 @@ def convert_trajectory(row, row_index, shard_name, max_steps=None):
                 "license": "MIT",
                 "attribution": "GUI-360 authors and cua-lite converters",
                 "permission": "admit_official_train_grade_b_after_checks",
+                "adapter_revision": 2,
                 "model_generated_portions_removed": ["inline_reasoning", "screen_parsing_reasoning", "assistant_text_except_actions"],
             },
             "task": {
@@ -244,7 +265,7 @@ def convert_trajectory(row, row_index, shard_name, max_steps=None):
             "audit_only": {
                 "pre_frame": frame_id,
                 "post_frame": None,
-                "check": "gui360_license_alignment_geometry_privacy_v1",
+                "check": "gui360_license_alignment_geometry_privacy_v2",
                 "expected": {"alignment": "assistant_step_matches_same_indexed_image", "license": "MIT", "official_split": "train"},
                 "observed": {"image_width": width, "image_height": height, "privacy": privacy, "source_resolution": others.get("resolution")},
                 "step_verified": grade_b_ok,
@@ -280,7 +301,36 @@ def convert_trajectory(row, row_index, shard_name, max_steps=None):
     return {"episode_id": episode_id, "decisions": decisions, "summary": summary, "trajectory_id": trajectory_id}, None
 
 
-def import_gui360_shard(start_shard=None, shard_count=1, max_trajectories=None):
+def _trajectory_worker(item):
+    row, row_index, shard_name, max_steps = item
+    return convert_trajectory(row, row_index, shard_name, max_steps=max_steps)
+
+
+def _grounding_worker(item):
+    row, row_index, shard_name = item
+    return convert_grounding_row(row, row_index, shard_name)
+
+
+def parallel_map_rows(kind, rows, shard_name, max_steps=None, workers=3):
+    import sys
+    main_path = sys.argv[0] if sys.argv else ""
+    stdin_spawn_unsafe = main_path in ("", "-", "<stdin>") or (main_path and not __import__("os").path.exists(main_path) and not main_path.endswith("unittest"))
+    if workers <= 1 or len(rows) <= 1 or stdin_spawn_unsafe:
+        if kind == "trajectory":
+            return [convert_trajectory(row, i, shard_name, max_steps=max_steps) for i, row in enumerate(rows)]
+        return [convert_grounding_row(row, i, shard_name) for i, row in enumerate(rows)]
+    import multiprocessing as mp
+    ctx = mp.get_context("spawn")
+    n = min(workers, len(rows))
+    with ctx.Pool(processes=n) as pool:
+        if kind == "trajectory":
+            items = [(row, i, shard_name, max_steps) for i, row in enumerate(rows)]
+            return pool.map(_trajectory_worker, items, chunksize=1)
+        items = [(row, i, shard_name) for i, row in enumerate(rows)]
+        return pool.map(_grounding_worker, items, chunksize=4)
+
+
+def import_gui360_shard(start_shard=None, shard_count=1, max_trajectories=None, workers=3):
     receipt = ensure_receipt()
     cursor_path = PROJECT_ROOT / "state" / "gui360_cursor.json"
     if start_shard is None:
@@ -294,11 +344,12 @@ def import_gui360_shard(start_shard=None, shard_count=1, max_trajectories=None):
         shard_name = f"desktop/use/train/use/shard-{shard_index:05d}-of-00363.parquet"
         path = hf_download(shard_name)
         rows = pq.read_table(path).to_pylist()
+        evict_hf_file(path)
         if max_trajectories:
             rows = rows[:max_trajectories]
-        for row_index, row in enumerate(rows):
+        converted_rows = parallel_map_rows("trajectory", rows, shard_name, workers=workers)
+        for row_index, (converted, error) in enumerate(converted_rows):
             funnel["trajectories_seen"] += 1
-            converted, error = convert_trajectory(row, row_index, shard_name)
             if error:
                 funnel[error["reason"].split(":", 1)[0]] += 1
                 quarantine(error["reason"], error)
@@ -328,4 +379,202 @@ def import_gui360_shard(start_shard=None, shard_count=1, max_trajectories=None):
         "decisions_written": decisions_written,
     }
     write_json_atomic(DATA_ROOT / "source" / "gui360" / f"import-{start_shard:05d}-{next_shard-1:05d}.json", result)
+    return result
+
+GROUNDING_SHARD_COUNT = 355
+
+
+def convert_grounding_row(row, row_index, shard_name):
+    metadata = json.loads(row.get("metadata") or "{}")
+    others = metadata.get("others") or {}
+    trajectory_id = others.get("id") or f"grounding-row-{row_index}"
+    episode_id = episode_id_for("grounding-" + str(trajectory_id), row_index)
+    try:
+        messages = json.loads(row.get("messages") or "[]")
+    except Exception:
+        return None, {"reason": "messages_parse_failure", "episode_id": episode_id, "trajectory_id": trajectory_id}
+    if len(messages) < 2 or not row.get("images"):
+        return None, {"reason": "grounding_fields_missing", "episode_id": episode_id, "trajectory_id": trajectory_id}
+    instruction = message_text(messages[0])
+    if not instruction or text_sensitive(instruction):
+        return None, {"reason": "instruction_missing_or_sensitive", "episode_id": episode_id, "trajectory_id": trajectory_id}
+    assistant = messages[1]
+    calls = assistant.get("tool_calls") or []
+    coordinate = None
+    for call in calls:
+        fn = call.get("function") or {}
+        args = fn.get("arguments") or {}
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except Exception:
+                args = {}
+        if fn.get("name") == "point" and isinstance(args.get("coordinate"), list):
+            coordinate = args["coordinate"]
+            break
+    if coordinate is None:
+        return None, {"reason": "point_action_missing", "episode_id": episode_id, "trajectory_id": trajectory_id}
+    image_entry = row["images"][0]
+    image_bytes = image_entry.get("bytes") if isinstance(image_entry, dict) else None
+    if not image_bytes:
+        return None, {"reason": "image_bytes_missing", "episode_id": episode_id, "trajectory_id": trajectory_id}
+    decision_id = f"{episode_id}-d01"
+    try:
+        compressed = compress_image_bytes(image_bytes, max_width=768, quality=50)
+    except Exception:
+        return None, {"reason": "image_decode_failure", "episode_id": episode_id, "decision_id": decision_id, "trajectory_id": trajectory_id}
+    blob = content_address_blob(compressed["data"], ".webp")
+    width, height, scale = compressed["width"], compressed["height"], compressed["scale"]
+    point = scaled_point(coordinate, scale, width, height)
+    if not point:
+        return None, {"reason": "target_outside_image", "episode_id": episode_id, "decision_id": decision_id, "trajectory_id": trajectory_id}
+    privacy = scan_image_privacy(PROJECT_ROOT / blob["path"])
+    if not privacy["pass"]:
+        return None, {"reason": "privacy_excluded", "episode_id": episode_id, "decision_id": decision_id, "trajectory_id": trajectory_id}
+    stats = image_stats(PROJECT_ROOT / blob["path"])
+    if not stats.get("valid") or stats.get("blank"):
+        return None, {"reason": "invalid_or_blank_image", "episode_id": episode_id, "decision_id": decision_id, "trajectory_id": trajectory_id}
+    frame_id = f"{decision_id}-frame-{blob['sha256'][:10]}"
+    target = {"op": "click", "point": point}
+    record = {
+        "schema_version": "slipstream.decision.v1",
+        "decision_id": decision_id,
+        "episode_id": episode_id,
+        "step": 1,
+        "input": {"goal": instruction, "recent": [], "observation": {
+            "frame_id": frame_id,
+            "image": blob["path"],
+            "image_sha256": blob["sha256"],
+            "size_px": [width, height],
+            "pixel_density": 1,
+            "coordinate_space": {"origin": "top-left", "units": "image_pixels", "box_format": "[left,top,right,bottom)", "normalization": "gui360_normalized_0_1000_scaled_to_image_pixels"},
+            "controls": [],
+            "environment": {"os": others.get("os"), "application_domain": others.get("source_id"), "resolution": others.get("resolution")},
+            "capture_monotonic_ms": None,
+            "png_stats": stats,
+        }},
+        "target": target,
+        "provenance": {
+            "source_id": DATASET,
+            "source_revision": REVISION,
+            "original_trace_id": trajectory_id,
+            "original_step_id": 1,
+            "source_shard": shard_name,
+            "primary_origin": "grounding",
+            "actor": "public_postvalidated_agent",
+            "human_demonstration": False,
+            "license": "MIT",
+            "attribution": "GUI-360 authors and cua-lite converters",
+            "permission": "admit_official_train_grade_b_after_checks",
+            "adapter_revision": 2,
+            "model_generated_portions_removed": ["assistant_prose", "chain_of_thought_fields"],
+        },
+        "task": {
+            "family": "public_desktop_gui360_grounding",
+            "application_domain": others.get("source_id"),
+            "os": others.get("os"),
+            "leakage_group": f"gui360-grounding-{trajectory_id}",
+            "split_group": "gui360-grounding-train",
+            "instruction_revision": 1,
+        },
+        "audit_only": {
+            "pre_frame": frame_id,
+            "post_frame": frame_id,
+            "check": "gui360_grounding_license_alignment_geometry_privacy_v2",
+            "expected": {"alignment": "single_point_action_matches_single_image", "license": "MIT", "official_split": "train"},
+            "observed": {"image_width": width, "image_height": height, "privacy": privacy, "source_resolution": others.get("resolution"), "source_coordinate": coordinate},
+            "step_verified": True,
+            "episode_verified": True,
+            "grade": "B",
+            "timings": {"dispatch_ms": None},
+        },
+        "dedup": {"key": stable_hash({"source": DATASET, "grounding_trajectory": trajectory_id, "frame": blob["sha256"], "target": target})},
+    }
+    summary = {
+        "schema_version": "slipstream.episode.v1",
+        "episode_id": episode_id,
+        "task": {"family": "public_desktop_gui360_grounding", "instruction": instruction, "leakage_group": f"gui360-grounding-{trajectory_id}", "split_group": "gui360-grounding-train"},
+        "actor": "public_postvalidated_agent",
+        "start": None,
+        "end": None,
+        "termination_reason": "single_step_grounding_converted",
+        "final_verdict": "curated",
+        "error": None,
+        "decision_count": 1,
+        "accepted_decision_count": 1,
+        "grade_counts": {"B": 1},
+        "source": {"dataset": DATASET, "revision": REVISION, "upstream": UPSTREAM, "shard": shard_name, "trajectory_id": trajectory_id, "os": others.get("os"), "application_domain": others.get("source_id")},
+    }
+    return {"episode_id": episode_id, "decisions": [record], "summary": summary, "trajectory_id": trajectory_id}, None
+
+
+def unfold_grounding_rows(rows):
+    unfolded = []
+    for row in rows:
+        members = []
+        try:
+            members = json.loads(row.get("_folded") or "[]")
+        except Exception:
+            members = []
+        if not members:
+            unfolded.append(row)
+            continue
+        for member in members:
+            item = dict(row)
+            item["messages"] = member.get("messages") or item.get("messages")
+            item["metadata"] = member.get("metadata") or item.get("metadata")
+            unfolded.append(item)
+    return unfolded
+
+
+def import_gui360_grounding_shard(start_shard=None, shard_count=1, max_rows=None, workers=4):
+    receipt = ensure_receipt()
+    cursor_path = PROJECT_ROOT / "state" / "gui360_grounding_cursor.json"
+    if start_shard is None:
+        start_shard = int(read_json(cursor_path, {}).get("next_shard", 0))
+    funnel = Counter()
+    episodes_written = []
+    decisions_written = 0
+    shards_done = 0
+    next_shard = start_shard
+    for shard_index in range(start_shard, min(GROUNDING_SHARD_COUNT, start_shard + shard_count)):
+        shard_name = f"desktop/grounding.point/train/point/shard-{shard_index:05d}-of-00355.parquet"
+        path = hf_download(shard_name)
+        rows = pq.read_table(path).to_pylist()
+        evict_hf_file(path)
+        if max_rows:
+            rows = rows[:max_rows]
+        rows = unfold_grounding_rows(rows)
+        converted_rows = parallel_map_rows("grounding", rows, shard_name, workers=workers)
+        for row_index, (converted, error) in enumerate(converted_rows):
+            funnel["rows_seen"] += 1
+            if error:
+                funnel[error["reason"].split(":", 1)[0]] += 1
+                quarantine(error["reason"], error)
+                continue
+            episode_dir = DATA_ROOT / "episodes" / "public_desktop_gui360_grounding" / converted["episode_id"]
+            episode_dir.mkdir(parents=True, exist_ok=True)
+            payload = (json.dumps(converted["decisions"][0], sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+            write_bytes_atomic(episode_dir / "decisions.jsonl", payload)
+            write_json_atomic(episode_dir / "episode.json", converted["summary"])
+            episodes_written.append({"episode_id": converted["episode_id"], "decisions": 1})
+            decisions_written += 1
+            funnel["decisions_written"] += 1
+            funnel["episodes_written"] += 1
+        shards_done += 1
+        next_shard = shard_index + 1
+    write_json_atomic(cursor_path, {"schema_version": "slipstream.gui360_grounding_cursor.v1", "next_shard": next_shard, "updated_at": utc_now()})
+    result = {
+        "ok": decisions_written > 0,
+        "dataset": DATASET,
+        "revision": REVISION,
+        "start_shard": start_shard,
+        "next_shard": next_shard,
+        "shards_read": shards_done,
+        "receipt": receipt,
+        "funnel": dict(funnel),
+        "episodes": episodes_written,
+        "decisions_written": decisions_written,
+    }
+    write_json_atomic(DATA_ROOT / "source" / "gui360" / f"grounding-import-{start_shard:05d}-{next_shard-1:05d}-{decisions_written}-rows.json", result)
     return result

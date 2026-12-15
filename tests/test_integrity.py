@@ -140,6 +140,43 @@ class Gui360ImportTests(unittest.TestCase):
         self.assertEqual(len(converted["decisions"]), 2)
         first = converted["decisions"][0]
         self.assertEqual(first["input"]["observation"]["size_px"], [768, 544])
-        self.assertEqual(first["target"]["point"], [384.0, 271.754])
+        self.assertEqual(first["target"]["point"], [399.36, 200.192])
         self.assertEqual(converted["decisions"][1]["target"], {"op": "report_result", "result": "done"})
         self.assertNotIn("hidden", json.dumps(converted, ensure_ascii=False))
+
+class Gui360GroundingTests(unittest.TestCase):
+    def test_grounding_point_conversion(self):
+        import io, json
+        from PIL import Image
+        from import_gui360 import convert_grounding_row
+        buf = io.BytesIO()
+        img = Image.new("RGB", (1040, 736), "white")
+        for x in range(0, 1040, 40):
+            for y in range(0, 736, 40):
+                img.putpixel((x, y), (x % 255, y % 255, 120))
+        img.save(buf, format="PNG")
+        messages = [
+            {"role": "user", "content": [{"type": "image", "index": 0}, {"type": "text", "text": "Click cell H4"}]},
+            {"role": "assistant", "tool_calls": [{"function": {"name": "point", "arguments": {"coordinate": [104, 74]}}}]},
+        ]
+        row = {"images": [{"bytes": buf.getvalue(), "path": "frame.png"}], "messages": json.dumps(messages), "metadata": json.dumps({"others": {"id": "grounding_unit", "resolution": [1040, 736], "os": "windows", "source_id": "test"}})}
+        converted, err = convert_grounding_row(row, 0, "unit.parquet")
+        self.assertIsNone(err)
+        rec = converted["decisions"][0]
+        self.assertEqual(rec["target"]["op"], "click")
+        self.assertEqual(rec["target"]["point"], [79.872, 40.256])
+        self.assertEqual(rec["provenance"]["primary_origin"], "grounding")
+        self.assertEqual(rec["audit_only"]["grade"], "B")
+
+class RecoveryWorkflowTests(unittest.TestCase):
+    def test_recovery_disturbances_have_corrective_actions(self):
+        from recoverycollect import generate_recovery_task, recovery_actions, DISTURBANCES
+        seen = set()
+        for i in range(4):
+            task = generate_recovery_task(140000 + i)
+            seen.add(task["disturbance"])
+            actions = recovery_actions(task)
+            self.assertEqual(actions[-1]["op"], "report_result")
+            self.assertGreaterEqual(len(actions), 5)
+            self.assertIn("incorrect or missing", task["instruction"])
+        self.assertEqual(seen, set(DISTURBANCES))

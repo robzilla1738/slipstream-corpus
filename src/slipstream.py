@@ -163,6 +163,12 @@ def execute_job(conn, row):
         if result["accepted_decisions"] <= 0:
             raise RuntimeError(f"form collection produced no accepted decisions: {result}")
         return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
+    if job_type == "collect_web_recovery":
+        recoverycollect = fresh_module("recoverycollect")
+        result = recoverycollect.collect_recovery_batch(episodes=int(config.get("episodes", 30)), start_seed=int(config.get("start_seed", 140000)), headless=bool(config.get("headless", True)), workers=int(config.get("workers", 4)))
+        if result["accepted_decisions"] <= 0:
+            raise RuntimeError(f"recovery collection produced no accepted decisions: {result}")
+        return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
     if job_type == "collect_web_grid":
         gridcollect = fresh_module("gridcollect")
         result = gridcollect.collect_grid_batch(episodes=int(config.get("episodes", 50)), start_seed=int(config.get("start_seed", 60000)), headless=bool(config.get("headless", True)), workers=int(config.get("workers", 1)))
@@ -219,6 +225,16 @@ def execute_job(conn, row):
         if not result.get("ok"):
             raise RuntimeError(f"GUI-360 import produced no decisions: {result.get('funnel')}")
         return result, {"accepted_decisions": result["decisions_written"], "episodes": len(result["episodes"])}, {"funnel": result["funnel"]}
+    if job_type == "ingest_gui360_grounding":
+        import_gui360 = fresh_module("import_gui360")
+        result = import_gui360.import_gui360_grounding_shard(
+            start_shard=config.get("start_shard"),
+            shard_count=int(config.get("shard_count", 1)),
+            max_rows=config.get("max_rows"),
+        )
+        if not result.get("ok"):
+            raise RuntimeError(f"GUI-360 grounding import produced no decisions: {result.get('funnel')}")
+        return result, {"accepted_decisions": result["decisions_written"], "episodes": len(result["episodes"])}, {"funnel": result["funnel"]}
     if job_type == "ingest_webchain":
         import_webchain = fresh_module("import_webchain")
         result = import_webchain.import_webchain_shard(
@@ -233,10 +249,9 @@ def execute_job(conn, row):
     raise RuntimeError(f"unknown job type {job_type}")
 
 
-def run_leased_job(row):
+def execute_leased_job(row):
     conn = connect()
     key = row["job_key"]
-    worker = row["worker"] or host_worker_id()
     try:
         conn.execute("UPDATE jobs SET status='running',updated_at=? WHERE job_key=?", (utc_now(), key))
         log_event(conn, "job_started", {"config": json.loads(row["config_json"])}, key)
@@ -246,6 +261,35 @@ def run_leased_job(row):
     except Exception as exc:
         fail_job(conn, key, "".join(traceback.format_exception_only(type(exc), exc)).strip(), retry=True)
         return False
+
+
+def run_leased_job(row):
+    """Run each leased job in a fresh Python process so code edits and new job
+    types are picked up without restarting the long-lived supervisor."""
+    key = row["job_key"]
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parent)
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve()), "run-job", key],
+            cwd=str(PROJECT_ROOT), env=env,
+        )
+        return proc.returncode == 0
+    except Exception as exc:
+        conn = connect()
+        fail_job(conn, key, "".join(traceback.format_exception_only(type(exc), exc)).strip(), retry=True)
+        return False
+
+
+def cmd_run_job(args):
+    conn = connect()
+    row = conn.execute("SELECT * FROM jobs WHERE job_key=?", (args.job_key,)).fetchone()
+    if not row:
+        print_json({"ok": False, "error": "job_missing", "job_key": args.job_key})
+        return 2
+    ok = execute_leased_job(row)
+    print_json({"ok": ok, "job_key": args.job_key})
+    return 0 if ok else 1
 
 
 def cmd_supervise(args):
@@ -260,7 +304,7 @@ def cmd_supervise(args):
     try:
         while not STOP_FILE.exists():
             renew_coordinator(conn, lease_seconds=max(90, args.interval * 4), state=machine_state())
-            row = lease_next(conn, lease_seconds=max(300, args.interval * 20))
+            row = lease_next(conn, lease_seconds=max(1800, args.interval * 20))
             if row:
                 run_leased_job(row)
                 processed += 1
@@ -486,6 +530,9 @@ def build_parser():
     q.add_argument("--config", default="{}")
     q.add_argument("--priority", type=int, default=100)
     q.set_defaults(fn=cmd_enqueue)
+    rj = sub.add_parser("run-job")
+    rj.add_argument("job_key")
+    rj.set_defaults(fn=cmd_run_job)
     sub.add_parser("smoke-test").set_defaults(fn=cmd_smoke)
     return p
 

@@ -13,8 +13,10 @@ FAMILY_CAPS = {
     "controlled_web_project_register": 20000,
     "controlled_web_change_order_form": 20000,
     "controlled_web_rfi_grid": 20000,
+    "controlled_web_change_order_recovery": 20000,
     "public_web_trace": 60000,
     "public_desktop_gui360_use": 100000,
+    "public_desktop_gui360_grounding": 40000,
     "native_mac_textedit_documents": 200000,
     "native_finder_file_rename": 150000,
     "cross_app_browser_textedit_handoff": 150000,
@@ -38,6 +40,7 @@ def plan_next_jobs(conn):
     web_seed = int(state.get("next_web_seed", 40000))
     form_seed = int(state.get("next_form_seed", 50000))
     grid_seed = int(state.get("next_grid_seed", 70000))
+    recovery_seed = int(state.get("next_recovery_seed", 140000))
     native_seed = int(state.get("next_native_seed", 90000))
     finder_seed = int(state.get("next_finder_seed", 120000))
     cross_seed = int(state.get("next_cross_seed", 100000))
@@ -47,8 +50,10 @@ def plan_next_jobs(conn):
     reg_n = counts.get("controlled_web_project_register", 0)
     form_n = counts.get("controlled_web_change_order_form", 0)
     grid_n = counts.get("controlled_web_rfi_grid", 0)
+    recovery_n = counts.get("controlled_web_change_order_recovery", 0)
     public_n = counts.get("public_web_trace", 0)
     gui360_n = counts.get("public_desktop_gui360_use", 0)
+    grounding_n = counts.get("public_desktop_gui360_grounding", 0)
     native_n = counts.get("native_mac_textedit_documents", 0)
     finder_n = counts.get("native_finder_file_rename", 0)
     cross_n = counts.get("cross_app_browser_textedit_handoff", 0)
@@ -73,6 +78,12 @@ def plan_next_jobs(conn):
         planned.append({"job_type": "collect_web_grid", "job_key": key, "episodes": episodes, "start_seed": grid_seed})
         deps.append(key)
         grid_seed += episodes * 31 + 1000
+    if recovery_n < FAMILY_CAPS["controlled_web_change_order_recovery"]:
+        episodes = 40
+        key = enqueue(conn, "collect_web_recovery", {"episodes": episodes, "start_seed": recovery_seed, "headless": True, "workers": 6, "planner_cycle": cycle}, priority=12)
+        planned.append({"job_type": "collect_web_recovery", "job_key": key, "episodes": episodes, "start_seed": recovery_seed})
+        deps.append(key)
+        recovery_seed += episodes * 37 + 1000
     if public_n < FAMILY_CAPS["public_web_trace"]:
         key = enqueue(conn, "ingest_webchain", {"max_windows": 20, "max_decisions": 100, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "ingest_webchain", "job_key": key, "max_decisions": 100})
@@ -80,6 +91,10 @@ def plan_next_jobs(conn):
     if gui360_n < FAMILY_CAPS["public_desktop_gui360_use"]:
         key = enqueue(conn, "ingest_gui360", {"shard_count": 2, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "ingest_gui360", "job_key": key, "shard_count": 2})
+        deps.append(key)
+    if grounding_n < FAMILY_CAPS["public_desktop_gui360_grounding"]:
+        key = enqueue(conn, "ingest_gui360_grounding", {"shard_count": 1, "planner_cycle": cycle}, priority=12)
+        planned.append({"job_type": "ingest_gui360_grounding", "job_key": key, "shard_count": 1})
         deps.append(key)
 
     eval_manifest = read_json(PROJECT_ROOT / "data" / "exports" / "evaluation" / "manifest.json", {}) or {}
@@ -137,6 +152,7 @@ def plan_next_jobs(conn):
         "next_native_seed": native_seed,
         "next_finder_seed": finder_seed,
         "next_cross_seed": cross_seed,
+        "next_recovery_seed": recovery_seed,
         "updated_at": utc_now(),
         "last_counts": counts,
     }

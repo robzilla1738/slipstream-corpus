@@ -20,7 +20,7 @@ FORM_PAGE = r"""<!doctype html>
 <script>
 const BOOT=__BOOT_JSON__;document.getElementById('seed').textContent=BOOT.seed;
 for(const x of BOOT.trades) document.getElementById('co-trade').insertAdjacentHTML('beforeend',`<option>${x}</option>`);
-const el=id=>document.getElementById(id);const back=el('modalback');
+const el=id=>document.getElementById(id);const back=el('modalback');if(BOOT.initial){for(const [k,v] of Object.entries(BOOT.initial.values||{})){if(el(k))el(k).value=v}if(BOOT.initial.priority){const r=document.querySelector(`input[name=priority][value="${BOOT.initial.priority}"]`);if(r)r.checked=true}}
 function prio(){const x=document.querySelector('input[name=priority]:checked');return x?x.value:''}
 function payload(){return {episode:BOOT.episode,seed:BOOT.seed,trade:el('co-trade').value,amount:el('co-amount').value,priority:prio(),date:el('co-date').value,code:el('co-code').value,description:el('co-description').value}}
 function valid(p){return p.trade&&p.amount&&p.priority&&p.date&&p.code&&p.description}
@@ -31,5 +31,5 @@ el('confirm').addEventListener('click',async()=>{const res=await fetch('/api/cha
 
 
 def render_form_page(task):
-    boot = {"seed": task["seed"], "episode": task["episode_id"], "trades": task["trades"]}
+    boot = {"seed": task["seed"], "episode": task["episode_id"], "trades": task["trades"], "initial": task.get("initial") or {}}
     return FORM_PAGE.replace("__BOOT_JSON__", json.dumps(boot, separators=(",", ":"))).encode("utf-8")
