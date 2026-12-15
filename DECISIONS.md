@@ -118,3 +118,35 @@ Release acceptance now writes a dataset card, attribution file, source-decision 
 - Interruption recovery generators: mid-batch user revision, focus loss (modal steal + refocus recovery), stale frame (concurrent mutation + observe-before-acting recovery). Correct behavior is verified against independent server state, not just the visible UI.
 - Real macOS AX flattening via Swift/ApplicationServices: hierarchy-collapsed, lossy, `[[sf:secure_text_field]]` redaction for secure fields, collapsed inference restricted to disclosure/outline-like roles. Live-validated on TextEdit and NativeOps. Native control boxes are crop-relative image pixels.
 - Frozen-release audit counts distinct dedup keys/episodes/frames within train only; root SHA256SUMS is written after release/manifest.json so the manifest itself is covered.
+
+## 2026-12-15 quality pivot (external review response)
+
+An external review of the 144k-row interim corpus found four structural problems;
+the pivot below is now the controlling plan ahead of raw scale.
+
+1. **Set-of-marks vision grounding.** 58.5% of train rows were screenshot-only while
+   target actions cite random per-page refs invisible in pixels — unlearnable labels.
+   Fix: `src/setmarks.py` renders labelled ref chips at each control box; vision and
+   sequence view rows use the marked variant. Native control boxes were found to be
+   screen-absolute while images are window-cropped — corrected post-hoc via
+   `capture_window_bounds` (a collection-side metadata fix is still owed; obs
+   `coordinate_space` currently misreports native boxes as `image_pixels`).
+   Marks render into content-addressed blobs with a sqlite persistent cache
+   (`state/setmarks.sqlite3`); `src/prewarm_marks.py` parallel-renders the backlog.
+2. **Positional shortcut.** Lookup by (family, step) predicted (op, control) at 93.9%
+   on dev rows. All form generators now shuffle per-episode field fill order;
+   post-shuffle measurement is 57.2%, with the remainder dominated by the semantic
+   submit/confirm/report tail and single-field wizard pages. Deeper layout-level
+   fixture variation is still owed.
+3. **Eval grid checker bug.** 166 browser_workflow grid cases fell through to the
+   change-order artifact path and rejected correct results with missing_final_state.
+   Fixed in evalpack checker_final_state; verified reference passes and broken rejects.
+   Selftest missed it because per-category sampling only exercised register tasks —
+   sampling breadth in runtime_self_test is a known gap.
+4. **Pilot-first strategy.** `src/pilot_freeze.py` builds a 50k gradeA family-capped
+   (8%/family) portable pilot with marks applied, portable media refs and checksums.
+   The million-row target remains the mission, but quality gates now precede scale.
+
+Known owed items: eval task-family diversity (6-ish base generators across 8 categories),
+native Mac diversity beyond NativeOps (68 Finder rows), full export rebuild with marks,
+coordinate_space metadata correction in native collectors.
