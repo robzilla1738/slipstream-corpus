@@ -20,7 +20,8 @@ def _format_value(value):
 
 
 def serialize_action_line(target):
-    action = validate_action(dict(target))
+    from action_contract import public_action
+    action = validate_action(public_action(dict(target)))
     parts = [action["op"]]
     for key in sorted(k for k in action if k != "op"):
         if not key.replace("_", "").isalnum() or key[0].isdigit():

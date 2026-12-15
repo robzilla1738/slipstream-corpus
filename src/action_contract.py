@@ -11,8 +11,36 @@ class ActionContractError(ValueError):
     pass
 
 
+INTERNAL_KEYS = frozenset({
+    "control_key", "edit_index", "context", "selector", "control_id",
+    "fixture_id", "generator_key", "target_id", "dom_selector", "test_id",
+})
+
+
+def public_action(target):
+    """Model-facing projection of a canonical target.
+
+    Internal keys (control_key, edit_index, generator annotations, selectors)
+    are executor-private audit metadata. They must never appear in model-facing
+    inputs, histories, feedback, batches, sequences or answers, so the single
+    canonical serializer strips them structurally here rather than relying on
+    per-view string editing. Nested batch children are cleaned recursively.
+    """
+    if not isinstance(target, dict):
+        return target
+    out = {}
+    for key, value in target.items():
+        if key in INTERNAL_KEYS:
+            continue
+        if key == "actions" and isinstance(value, list):
+            out[key] = [public_action(child) if isinstance(child, dict) else child for child in value]
+        else:
+            out[key] = value
+    return out
+
+
 def serialize_action(target):
-    return json.dumps(target, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return json.dumps(public_action(target), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 def _number_list(value, length, name):
@@ -68,7 +96,7 @@ def parse_action(serialized):
 
 
 def roundtrip_action(target):
-    return parse_action(serialize_action(target)) == target
+    return parse_action(serialize_action(target)) == public_action(target)
 
 DISPATCH_CHANNELS = {
     "click": "pointer.click", "double_click": "pointer.double_click", "secondary_click": "pointer.secondary_click",

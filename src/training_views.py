@@ -21,6 +21,17 @@ def compact_controls(obs):
     return out
 
 
+def _public_action_or_value(value):
+    from action_contract import public_action
+    if isinstance(value, dict):
+        if "op" in value:
+            return public_action(value)
+        return {k: _public_action_or_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_public_action_or_value(v) for v in value]
+    return value
+
+
 def base_view_row(rec):
     obs = rec["input"]["observation"]
     return {
@@ -29,8 +40,8 @@ def base_view_row(rec):
         "episode_id": rec["episode_id"],
         "step": rec["step"],
         "goal": rec["input"]["goal"],
-        "recent": rec["input"].get("recent", []),
-        "execution_feedback": rec["input"].get("execution_feedback"),
+        "recent": _public_action_or_value(rec["input"].get("recent", [])),
+        "execution_feedback": _public_action_or_value(rec["input"].get("execution_feedback")),
         "held_modifiers": obs.get("held_modifiers", []),
         "frame_state": obs.get("frame_state", "unknown"),
         "cursor": obs.get("cursor"),

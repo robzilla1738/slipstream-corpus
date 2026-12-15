@@ -66,10 +66,11 @@ def plan_next_jobs(conn):
     scan_and_index(conn)
     counts = family_counts(conn)
     origins = origin_counts(conn)
+    web_only = bool((read_json(PLANNER_STATE, {}) or {}).get("web_only"))
     controlled_open = origins.get("controlled_web", 0) < 300000
-    native_open = origins.get("native_mac", 0) < 350000
-    cross_open = origins.get("cross_app", 0) < 150000
-    public_web_open = origins.get("public_web", 0) < 60000
+    native_open = (not web_only) and origins.get("native_mac", 0) < 350000
+    cross_open = (not web_only) and origins.get("cross_app", 0) < 150000
+    public_web_open = (not web_only) and origins.get("public_web", 0) < 60000
     open_rows = conn.execute("SELECT job_type,config_json FROM jobs WHERE status IN ('queued','leased','running')").fetchall()
     open_jobs = {}
     for row in open_rows:
@@ -172,11 +173,11 @@ def plan_next_jobs(conn):
         key = enqueue(conn, "ingest_webchain", {"max_windows": 20, "max_decisions": 100, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "ingest_webchain", "job_key": key, "max_decisions": 100})
         deps.append(key)
-    if gui360_n < FAMILY_CAPS["public_desktop_gui360_use"] and not has_open_job("ingest_gui360"):
+    if not web_only and gui360_n < FAMILY_CAPS["public_desktop_gui360_use"] and not has_open_job("ingest_gui360"):
         key = enqueue(conn, "ingest_gui360", {"shard_count": 4, "workers": 4, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "ingest_gui360", "job_key": key, "shard_count": 4})
         deps.append(key)
-    if grounding_n < FAMILY_CAPS["public_desktop_gui360_grounding"] and not has_open_job("ingest_gui360_grounding"):
+    if not web_only and grounding_n < FAMILY_CAPS["public_desktop_gui360_grounding"] and not has_open_job("ingest_gui360_grounding"):
         key = enqueue(conn, "ingest_gui360_grounding", {"shard_count": 2, "workers": 4, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "ingest_gui360_grounding", "job_key": key, "shard_count": 2})
         deps.append(key)
