@@ -1,5 +1,6 @@
 import json
 import random
+import re
 import traceback
 
 from fixture_server import FixtureState, start_server
@@ -198,17 +199,17 @@ def make_rows(kind, seed):
     if kind == "inventory_reconciliation":
         items = ["copper fittings", "anchor bolts", "filter media", "junction boxes", "sealant tubes", "valve kits"]
         for i in range(14):
-            rows.append({"id": f"IT-{100 + ((seed + i * 17) % 850)}", "Item": items[(seed + i) % len(items)], "Location": LOCATIONS[(seed + i) % len(LOCATIONS)], "Expected": str(20 + (seed * 3 + i * 11) % 180)})
+            rows.append({"id": f"IT-{100 + ((seed + i * 17) % 85000)}", "Item": items[(seed + i) % len(items)], "Location": LOCATIONS[(seed + i) % len(LOCATIONS)], "Expected": str(20 + (seed * 3 + i * 11) % 180)})
     elif kind == "equipment_checkout":
         items = ["rotary laser", "torque wrench", "ladder", "core drill", "inspection camera", "tile saw"]
         for i in range(12):
-            rows.append({"id": f"EQ-{200 + ((seed + i * 19) % 760)}", "Equipment": items[(seed + i) % len(items)], "Location": LOCATIONS[(seed + i) % len(LOCATIONS)], "Status": "Available" if i % 4 else "Reserved"})
+            rows.append({"id": f"EQ-{200 + ((seed + i * 19) % 76000)}", "Equipment": items[(seed + i) % len(items)], "Location": LOCATIONS[(seed + i) % len(LOCATIONS)], "Status": "Available" if i % 4 else "Reserved"})
     elif kind == "access_review":
         for i in range(12):
-            rows.append({"id": f"USR-{300 + ((seed + i * 13) % 650)}", "User": EMPLOYEES[(seed + i) % len(EMPLOYEES)], "Role": ["Viewer", "Editor", "Approver", "Administrator"][(seed + i) % 4], "Last login": f"2026-{1 + (seed+i)%12:02d}-{1+(seed*2+i)%28:02d}"})
+            rows.append({"id": f"USR-{300 + ((seed + i * 13) % 65000)}", "User": EMPLOYEES[(seed + i) % len(EMPLOYEES)], "Role": ["Viewer", "Editor", "Approver", "Administrator"][(seed + i) % 4], "Last login": f"2026-{1 + (seed+i)%12:02d}-{1+(seed*2+i)%28:02d}"})
     elif kind == "contract_renewal":
         for i in range(10):
-            rows.append({"id": f"CT-{400 + ((seed + i * 23) % 550)}", "Vendor": VENDORS[(seed + i) % len(VENDORS)], "Expires": f"2026-{1 + (seed+i)%12:02d}-{1+(seed*5+i)%28:02d}", "Value": f"${12000+(seed*7+i*3900)%88000:,}"})
+            rows.append({"id": f"CT-{400 + ((seed + i * 23) % 55000)}", "Vendor": VENDORS[(seed + i) % len(VENDORS)], "Expires": f"2026-{1 + (seed+i)%12:02d}-{1+(seed*5+i)%28:02d}", "Value": f"${12000+(seed*7+i*3900)%88000:,}"})
     return rows
 
 
@@ -235,6 +236,13 @@ def apply_structural_mode(workflow, spec):
     return spec
 
 
+
+def ensure_unique_instruction(instruction, workflow, seed):
+    if re.search(r"-\d{4,}", instruction):
+        return instruction
+    prefix = "".join(part[0] for part in workflow.replace("native_", "").split("_") if part)[:5].upper() or "WRK"
+    return instruction + f" Tracking reference {prefix}-{seed % 100000:05d}."
+
 def generate_ops_task(workflow, seed, episode_id=None):
     rng = random.Random(seed + len(workflow))
     spec = apply_structural_mode(workflow, json.loads(json.dumps(SPECS[workflow])))
@@ -245,7 +253,7 @@ def generate_ops_task(workflow, seed, episode_id=None):
     rows = make_rows(workflow, seed)
     if spec.get("table") and not rows:
         for i in range(10):
-            rows.append({"id": f"REC-{500 + ((seed + i * 17) % 450)}", "Name": workflow.replace("_", " ") + " record " + str(i + 1), "Status": ["Open", "In review", "Ready"][(seed + i) % 3], "Owner": EMPLOYEES[(seed + i) % len(EMPLOYEES)]})
+            rows.append({"id": f"REC-{500 + ((seed + i * 17) % 450000)}", "Name": workflow.replace("_", " ") + " record " + str(i + 1), "Status": ["Open", "In review", "Ready"][(seed + i) % 3], "Owner": EMPLOYEES[(seed + i) % len(EMPLOYEES)]})
     row = rows[(seed * 7) % len(rows)] if rows and spec.get("table") else None
     v = {}
     if workflow == "maintenance_schedule":
@@ -288,7 +296,7 @@ def generate_ops_task(workflow, seed, episode_id=None):
     if row and workflow not in {"inventory_reconciliation", "equipment_checkout", "access_review", "contract_renewal"}:
         instruction += f" Select row {row['id']} before submitting."
     spec_public = dict(spec)
-    return {"schema_version": "task.web_ops.v1", "episode_id": episode_id, "seed": seed, "workflow": workflow, "family": "controlled_web_" + workflow, "primary_origin": "controlled_web", "instruction": instruction, "spec_public": spec_public, "rows": rows if spec.get("table") else [], "target_row": row, "values": v, "leakage_group": f"webops-{workflow}-seedgroup-{seed % 29}", "split_group": f"webops-{workflow}-seed-{seed % 29}"}
+    return {"schema_version": "task.web_ops.v1", "episode_id": episode_id, "seed": seed, "workflow": workflow, "family": "controlled_web_" + workflow, "primary_origin": "controlled_web", "instruction": ensure_unique_instruction(instruction, workflow, seed), "spec_public": spec_public, "rows": rows if spec.get("table") else [], "target_row": row, "values": v, "leakage_group": f"webops-{workflow}-seedgroup-{seed % 29}", "split_group": f"webops-{workflow}-seed-{seed % 29}"}
 
 
 def control_for_field(f, value=None):

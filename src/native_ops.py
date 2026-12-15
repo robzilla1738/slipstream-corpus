@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import re
 import subprocess
 import time
 import traceback
@@ -248,6 +249,13 @@ def choose(seq, seed, offset=0):
     return seq[(seed + offset) % len(seq)]
 
 
+
+def ensure_unique_instruction(instruction, workflow, seed):
+    if re.search(r"-\d{4,}", instruction):
+        return instruction
+    prefix = "".join(part[0] for part in workflow.replace("native_", "").split("_") if part)[:5].upper() or "WRK"
+    return instruction + f" Tracking reference {prefix}-{seed % 100000:05d}."
+
 def generate_native_ops_task(workflow, seed, episode_id=None):
     rng = random.Random(seed + 77)
     spec_template = WORKFLOWS[workflow]
@@ -298,7 +306,7 @@ def generate_native_ops_task(workflow, seed, episode_id=None):
         else:
             item["initial"] = "WRONG-" + str(seed % 1000) if f["key"] == correction_key else ""
         fields.append(item)
-    return {"schema_version": "task.native_ops.v1", "episode_id": episode_id, "seed": seed, "workflow": workflow, "family": workflow, "primary_origin": "native_mac", "instruction": instruction, "title": spec_template["title"], "submit_label": spec_template["submit"], "fields": fields, "values": values, "leakage_group": f"{workflow}-seedgroup-{seed % 31}", "split_group": f"{workflow}-seed-{seed % 31}"}
+    return {"schema_version": "task.native_ops.v1", "episode_id": episode_id, "seed": seed, "workflow": workflow, "family": workflow, "primary_origin": "native_mac", "instruction": ensure_unique_instruction(instruction, workflow, seed), "title": spec_template["title"], "submit_label": spec_template["submit"], "fields": fields, "values": values, "leakage_group": f"{workflow}-seedgroup-{seed % 31}", "split_group": f"{workflow}-seed-{seed % 31}"}
 
 
 def ax_eval(expr, timeout=5):

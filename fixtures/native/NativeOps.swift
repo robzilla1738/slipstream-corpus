@@ -226,7 +226,7 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             panel.isReleasedWhenClosed = false
             let view = NSView(frame: NSRect(x: 0, y: 0, width: 380, height: 145))
             panel.contentView = view
-            let text = NSTextField(labelWithString: "Confirm the completed \(spec.title) submission.")
+            let text = NSTextField(labelWithString: "Confirm episode \(String(spec.episode.suffix(8))): \(spec.title)")
             text.frame = NSRect(x: 22, y: 88, width: 335, height: 35)
             view.addSubview(text)
             let back = NSButton(title: "Go back", target: self, action: #selector(closeConfirm))
