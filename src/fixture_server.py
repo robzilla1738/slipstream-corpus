@@ -113,8 +113,11 @@ class FixtureState:
         if episode not in self.tasks:
             return {"ok": False, "error": "unknown_episode"}
         path = self.export_dir / f"{episode}-grid-save.json"
-        write_bytes_atomic(path, json.dumps(payload, sort_keys=True, indent=2).encode("utf-8"))
-        rec = {"ts": utc_now(), "episode": episode, "path": str(path), "request": payload, "kind": "grid_save"}
+        row_path = self.export_dir / f"{episode}-{payload.get('row_id', 'unknown')}-grid-save.json"
+        body = json.dumps(payload, sort_keys=True, indent=2).encode("utf-8")
+        write_bytes_atomic(path, body)
+        write_bytes_atomic(row_path, body)
+        rec = {"ts": utc_now(), "episode": episode, "path": str(path), "row_path": str(row_path), "request": payload, "kind": "grid_save"}
         with self.lock, open(self.journal_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, sort_keys=True) + "\n")
         return {"ok": True, "path": str(path)}

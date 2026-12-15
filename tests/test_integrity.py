@@ -210,6 +210,14 @@ class InvoiceWorkflowTests(unittest.TestCase):
         self.assertTrue(any(r["id"] == task["target"]["id"] for r in task["rows"]))
         self.assertNotEqual(task["cost_code"], "")
 
+class EvaluationHarnessTests(unittest.TestCase):
+    def test_environment_backed_evaluator_accepts_reference_and_rejects_broken(self):
+        from evalpack import generate_workflow_specs, runtime_self_test
+        cases, answers = generate_workflow_specs()
+        result = runtime_self_test(cases, answers, sample_per_category=1, work_root="state/test-eval-runtime")
+        self.assertTrue(result["pass"], result)
+
+
 class OpsWorkflowTests(unittest.TestCase):
     def test_all_ops_workflows_have_valid_actions(self):
         from opscollect import SPECS, generate_ops_task, planned_ops_actions

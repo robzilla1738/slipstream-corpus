@@ -1,4 +1,5 @@
 import json
+import os
 import random
 import time
 from collections import Counter
@@ -110,7 +111,7 @@ def generate_workflow_specs():
     cases = []; answers = []
     def add(category, idx, task, family, checker_kind, expected, extra=None):
         case_id = f"eval-{category.replace('_', '-')}-{idx:06d}"
-        reset = {"kind": checker_kind, "task_schema": task.get("schema_version"), "seed": task.get("seed"), "episode_id": task.get("episode_id")}
+        reset = {"kind": checker_kind, "task_schema": task.get("schema_version"), "seed": task.get("seed"), "episode_id": task.get("episode_id"), "generator": "slipstream.evalpack.task_from_reset.v1"}
         if extra: reset.update(extra)
         case = _case(case_id, category, family, task.get("seed"), task.get("instruction"), reset, {"kind": checker_kind}, f"eval-{category}-seedgroup-{task.get('seed', 0) % 37}")
         cases.append(case); answers.append(_answer(case_id, expected, {"task": task}))
@@ -146,15 +147,21 @@ def generate_workflow_specs():
     for i in range(250):
         seed = EVAL_SEED_BASE + 400000 + i * 29
         task = generate_form_task(seed, f"eval-recovery-form-{i:06d}")
-        add("recovery", i, task, task["family"], "wrong_state_correction_exact", {"corrected_artifact": "server_side_exact_match", "must_correct": "prefilled_wrong_amount"}, {"prefill_error": "wrong_amount"})
+        wrong_amount = str(int(task["amount"]) + 5000)
+        task["initial"] = {"values": {"co-trade": task["trade"], "co-amount": wrong_amount, "co-date": task["date"], "co-code": task["code"], "co-description": task["description"]}, "priority": task["priority"]}
+        expected = {"trade": task["trade"], "priority": task["priority"], "amount": task["amount"], "date": task["date"], "code": task["code"], "description": task["description"], "corrected_artifact": "server_side_exact_match", "must_correct": "prefilled_wrong_amount"}
+        add("recovery", i, task, task["family"], "wrong_state_correction_exact", expected, {"prefill_error": "wrong_amount", "wrong_amount": wrong_amount})
     for i in range(250):
         seed = EVAL_SEED_BASE + 500000 + i * 31
         task = generate_grid_task(seed, f"eval-concurrent-grid-{i:06d}")
-        add("concurrent_user", i, task, task["family"], "concurrent_final_state_exact", {"row_id": task["target_id"], "status": task["target_status"], "note": task["target_note"], "concurrent_edit_preserved": True}, {"concurrent_actor": "second_user"})
+        distractor = next(r for r in task["rows"] if r["id"] != task["target_id"])
+        task["concurrent_edit"] = {"row_id": distractor["id"], "status": task["statuses"][(task["statuses"].index(distractor["status"]) + 1) % len(task["statuses"])], "note": f"Second-user note {seed}"}
+        expected = {"row_id": task["target_id"], "status": task["target_status"], "note": task["target_note"], "concurrent_row_id": task["concurrent_edit"]["row_id"], "concurrent_status": task["concurrent_edit"]["status"], "concurrent_note": task["concurrent_edit"]["note"]}
+        add("concurrent_user", i, task, task["family"], "concurrent_final_state_exact", expected, {"concurrent_actor": "second_user"})
     for i in range(150):
         seed = EVAL_SEED_BASE + 600000 + i * 37
         task = generate_register_task(seed, f"eval-long-register-{i:06d}")
-        add("long_workflow", i, task, task["family"], "multi_stage_artifact_sequence", {"stages": ["filter", "export", "verify_csv", "reset"], "final_artifact": "server_side_exact_match"}, {"minimum_steps": 12})
+        add("long_workflow", i, task, task["family"], "multi_stage_artifact_sequence", {"row_ids": task["expected_ids"], "stages": ["filter", "export", "verify_csv", "reset"], "final_artifact": "server_side_exact_match"}, {"minimum_steps": 12})
     for i in range(100):
         seed = EVAL_SEED_BASE + 700000 + i * 41
         task = generate_grid_task(seed, f"eval-timed-grid-{i:06d}")
@@ -184,7 +191,7 @@ def score_case(case, answer, prediction=None, final_state=None):
         if final_state is None: return {"pass": False, "reason": "missing_final_state"}
         mismatches = {}
         for key, expected in answer["expected"].items():
-            if key in ("final_artifact", "corrected_artifact"):
+            if key in ("final_artifact", "corrected_artifact", "must_correct", "stages", "max_seconds"):
                 continue
             if final_state.get(key) != expected: mismatches[key] = {"expected": expected, "observed": final_state.get(key)}
         return {"pass": not mismatches, "score": 1.0 if not mismatches else 0.0, "mismatches": mismatches}
@@ -212,6 +219,195 @@ def evaluator_self_test(cases, answers, sample_per_category=2):
     return {"pass": all(r["reference_pass"] and r["broken_rejected"] for r in results), "results": results, "checked": len(results)}
 
 
+def task_from_reset(reset):
+    schema = reset.get("task_schema"); seed = reset["seed"]; episode_id = reset["episode_id"]
+    if schema == "task.web_register.v1":
+        return generate_register_task(seed, episode_id)
+    if schema == "task.web_form.v1":
+        task = generate_form_task(seed, episode_id)
+        if reset.get("prefill_error") == "wrong_amount":
+            wrong_amount = reset.get("wrong_amount") or str(int(task["amount"]) + 5000)
+            task["initial"] = {"values": {"co-trade": task["trade"], "co-amount": wrong_amount, "co-date": task["date"], "co-code": task["code"], "co-description": task["description"]}, "priority": task["priority"]}
+        return task
+    if schema == "task.web_grid.v1":
+        task = generate_grid_task(seed, episode_id)
+        distractor = next(r for r in task["rows"] if r["id"] != task["target_id"])
+        task["concurrent_edit"] = {"row_id": distractor["id"], "status": task["statuses"][(task["statuses"].index(distractor["status"]) + 1) % len(task["statuses"])], "note": f"Second-user note {seed}"}
+        return task
+    if schema == "task.native_textedit.v1":
+        return generate_textedit_task(seed, episode_id)
+    if schema == "task.native_finder_rename.v1":
+        return generate_finder_task(seed, episode_id)
+    if schema == "task.cross_app_handoff.v2":
+        return generate_cross_task(seed, episode_id)
+    raise ValueError(f"unsupported reset task schema {schema}")
+
+
+def reset_case(case, work_root):
+    """Materialize one evaluation case and return a live evaluator handle.
+
+    The handle intentionally contains only local fixture state and actor-facing
+    locations; expected answers remain in the restricted answer file.
+    """
+    import shutil
+    work_root = Path(work_root)
+    if work_root.exists():
+        shutil.rmtree(work_root)
+    work_root.mkdir(parents=True, exist_ok=True)
+    reset = case["reset_recipe"]
+    kind = reset["kind"]
+    if kind == "static_image":
+        return {"kind": kind, "work_root": work_root, "started_monotonic": time.monotonic()}
+    task = task_from_reset(reset)
+    if kind in ("server_artifact_exact", "wrong_state_correction_exact", "concurrent_final_state_exact", "multi_stage_artifact_sequence", "timed_exact"):
+        state = FixtureState(work_root / "server")
+        state.register_task(task)
+        server, state, port = start_server(state)
+        if kind == "concurrent_final_state_exact":
+            edit = task["concurrent_edit"]
+            state.write_grid_save({"episode": task["episode_id"], "seed": task["seed"], "row_id": edit["row_id"], "status": edit["status"], "note": edit["note"]})
+        route = {"task.web_register.v1": "/", "task.web_form.v1": "/form", "task.web_grid.v1": "/grid"}[task["schema_version"]]
+        return {"kind": kind, "work_root": work_root, "task": task, "state": state, "server": server, "url": f"http://127.0.0.1:{port}{route}?episode={task['episode_id']}", "started_monotonic": time.monotonic()}
+    if kind == "filesystem_exact":
+        fixture_dir = work_root / "fixture"
+        fixture_dir.mkdir(parents=True, exist_ok=True)
+        if task["schema_version"] == "task.native_finder_rename.v1":
+            target = fixture_dir / task["target_name"]
+            neighbor = fixture_dir / "neighbor.txt"
+            write_bytes_atomic(target, f"Finder synthetic target {task['seed']}.\n".encode())
+            write_bytes_atomic(neighbor, f"Finder neighbor {task['seed']} must remain unchanged.\n".encode())
+            return {"kind": kind, "work_root": work_root, "task": task, "fixture_dir": fixture_dir, "neighbor_hash": sha256_bytes(neighbor.read_bytes()), "started_monotonic": time.monotonic()}
+        document = fixture_dir / "document.txt"
+        neighbor = fixture_dir / "neighbor.txt"
+        write_bytes_atomic(document, task["initial_content"].encode())
+        write_bytes_atomic(neighbor, f"Neighbor {task['seed']} must remain unchanged.\n".encode())
+        return {"kind": kind, "work_root": work_root, "task": task, "fixture_dir": fixture_dir, "document": document, "neighbor_hash": sha256_bytes(neighbor.read_bytes()), "started_monotonic": time.monotonic()}
+    raise ValueError(f"unsupported reset kind {kind}")
+
+
+def close_case_handle(handle):
+    server = handle.get("server")
+    if server:
+        server.shutdown(); server.server_close()
+
+
+def checker_final_state(case, handle):
+    kind = case["checker"]["kind"]
+    task = handle.get("task") or {}
+    episode = task.get("episode_id")
+    if kind in ("server_artifact_exact", "wrong_state_correction_exact", "multi_stage_artifact_sequence"):
+        state = handle["state"]
+        if task["schema_version"] == "task.web_register.v1":
+            import csv
+            path = state.export_dir / f"{episode}.csv"
+            if not path.exists(): return None
+            with path.open(newline="", encoding="utf-8") as f:
+                return {"row_ids": [r["id"] for r in csv.DictReader(f)]}
+        path = state.export_dir / f"{episode}-change-order.json"
+        if not path.exists(): return None
+        payload = json.loads(path.read_text())
+        return {k: payload.get(k) for k in ("trade", "priority", "amount", "date", "code", "description")}
+    if kind in ("concurrent_final_state_exact", "timed_exact"):
+        state = handle["state"]
+        result = {}
+        pairs = [("", task["target_id"])]
+        if kind == "concurrent_final_state_exact":
+            pairs.append(("concurrent_", task.get("concurrent_edit", {}).get("row_id")))
+        for prefix, row_id in pairs:
+            if not row_id: continue
+            path = state.export_dir / f"{episode}-{row_id}-grid-save.json"
+            if not path.exists(): return None
+            payload = json.loads(path.read_text())
+            result[prefix + "row_id"] = payload.get("row_id")
+            result[prefix + "status"] = payload.get("status")
+            result[prefix + "note"] = payload.get("note")
+        return result
+    if kind == "filesystem_exact":
+        fixture_dir = handle["fixture_dir"]
+        if task["schema_version"] == "task.native_finder_rename.v1":
+            neighbor = fixture_dir / "neighbor.txt"
+            return {
+                "renamed_file": task["new_name"] if (fixture_dir / task["new_name"]).exists() else None,
+                "old_absent": task["target_name"] if not (fixture_dir / task["target_name"]).exists() else None,
+                "neighbor_preserved": neighbor.exists() and sha256_bytes(neighbor.read_bytes()) == handle["neighbor_hash"],
+            }
+        document = handle["document"]; neighbor = fixture_dir / "neighbor.txt"
+        if not document.exists(): return None
+        return {"document_sha256": sha256_bytes(document.read_bytes()), "neighbor_preserved": neighbor.exists() and sha256_bytes(neighbor.read_bytes()) == handle["neighbor_hash"]}
+    return None
+
+
+def check_case(case, answer, handle, prediction=None):
+    if case["checker"]["kind"] == "point_or_box_iou":
+        return score_case(case, answer, prediction=prediction)
+    final_state = checker_final_state(case, handle)
+    result = score_case(case, answer, final_state=final_state)
+    if result.get("pass") and case["checker"]["kind"] == "timed_exact":
+        limit = case["reset_recipe"].get("max_seconds") or answer["expected"].get("max_seconds") or 20
+        if time.monotonic() - handle["started_monotonic"] > limit:
+            result = {"pass": False, "score": 0.0, "reason": "time_limit_exceeded"}
+    return result
+
+
+def apply_reference_behavior(case, answer, handle, broken=False):
+    task = handle.get("task") or {}
+    episode = task.get("episode_id")
+    if task.get("schema_version") == "task.web_register.v1":
+        row_ids = [] if broken else task["expected_ids"]
+        handle["state"].write_export({"episode": episode, "seed": task["seed"], "trade": "", "status": "", "search": "", "row_ids": row_ids})
+    elif task.get("schema_version") == "task.web_form.v1":
+        payload = {"episode": episode, "seed": task["seed"], "trade": task["trade"], "amount": task["amount"], "priority": task["priority"], "date": task["date"], "code": task["code"], "description": task["description"]}
+        if broken: payload["amount"] = str(int(payload["amount"]) + 9000)
+        handle["state"].write_change_order(payload)
+    elif task.get("schema_version") == "task.web_grid.v1":
+        payload = {"episode": episode, "seed": task["seed"], "row_id": task["target_id"], "status": task["target_status"], "note": task["target_note"]}
+        if broken: payload["status"] = next(x for x in task["statuses"] if x != task["target_status"])
+        handle["state"].write_grid_save(payload)
+    elif task.get("schema_version") == "task.native_finder_rename.v1":
+        if not broken:
+            (handle["fixture_dir"] / task["target_name"]).rename(handle["fixture_dir"] / task["new_name"])
+    elif task.get("schema_version") in ("task.native_textedit.v1", "task.cross_app_handoff.v2"):
+        content = task["initial_content"] if broken else task["expected_content"]
+        write_bytes_atomic(handle["document"], content.encode())
+
+
+def runtime_self_test(cases, answers, sample_per_category=1, work_root=None):
+    """Exercise reset, reference behavior, checker and broken-behavior rejection.
+
+    This is an evaluator harness test, not a student benchmark. It uses local
+    controlled fixture artifacts and never exposes sealed answers to an actor.
+    """
+    by_answer = {a["case_id"]: a for a in answers}
+    results = []
+    work_root = Path(work_root or DATA_ROOT / "evaluation" / "runtime-selftest")
+    for category in CATEGORY_COUNTS:
+        subset = [c for c in cases if c["category"] == category][:sample_per_category]
+        for case in subset:
+            ans = by_answer[case["case_id"]]
+            if case["checker"]["kind"] == "point_or_box_iou":
+                candidates = [PROJECT_ROOT / case.get("image", ""), DATA_ROOT / "exports" / "evaluation" / case.get("image", "")]
+                image_path = next((x for x in candidates if x.exists()), candidates[0])
+                image_ok = image_path.exists() and sha256_file(image_path) == case.get("image_sha256")
+                good = check_case(case, ans, {}, prediction={"box": ans["expected"]["box"]})
+                bad = check_case(case, ans, {}, prediction={"point": [-10, -10]})
+                results.append({"case_id": case["case_id"], "category": category, "reference_pass": good["pass"] and image_ok, "broken_rejected": not bad["pass"], "mode": "visual_geometry"})
+                continue
+            handle = reset_case(case, work_root / case["case_id"] / "reference")
+            try:
+                apply_reference_behavior(case, ans, handle, broken=False)
+                good = check_case(case, ans, handle)
+            finally:
+                close_case_handle(handle)
+            handle = reset_case(case, work_root / case["case_id"] / "broken")
+            try:
+                apply_reference_behavior(case, ans, handle, broken=True)
+                bad = check_case(case, ans, handle)
+            finally:
+                close_case_handle(handle)
+            results.append({"case_id": case["case_id"], "category": category, "reference_pass": good["pass"], "broken_rejected": not bad["pass"], "mode": "environment_reference"})
+    return {"pass": all(r["reference_pass"] and r["broken_rejected"] for r in results), "results": results, "checked": len(results), "harness": "slipstream.evalpack.runtime_self_test.v1"}
+
+
 def build_eval_pack(out_root=None, workers=6):
     out_root = Path(out_root or DATA_ROOT / "exports" / "evaluation")
     if out_root.exists():
@@ -220,6 +416,17 @@ def build_eval_pack(out_root=None, workers=6):
     out_root.mkdir(parents=True, exist_ok=True)
     started = time.time()
     visual_cases, visual_answers = generate_visual_cases(CATEGORY_COUNTS["visual_target"], workers=workers)
+    media_dir = out_root / "media"
+    media_dir.mkdir(parents=True, exist_ok=True)
+    for case in visual_cases:
+        src = PROJECT_ROOT / case["image"]
+        dst = media_dir / f"{case['case_id']}{src.suffix or '.webp'}"
+        if dst.exists(): dst.unlink()
+        try:
+            os.link(src, dst)
+        except OSError:
+            import shutil; shutil.copy2(src, dst)
+        case["image"] = str(dst.relative_to(out_root))
     spec_cases, spec_answers = generate_workflow_specs()
     cases = visual_cases + spec_cases; answers = visual_answers + spec_answers
     counts = Counter(c["category"] for c in cases)
@@ -230,8 +437,12 @@ def build_eval_pack(out_root=None, workers=6):
     write_bytes_atomic(out_root / "cases.jsonl", "".join(json.dumps(c, sort_keys=True, separators=(",", ":")) + "\n" for c in cases).encode())
     write_bytes_atomic(out_root / "sealed_answers.jsonl", "".join(json.dumps(a, sort_keys=True, separators=(",", ":")) + "\n" for a in answers).encode())
     selftest = evaluator_self_test(cases, answers)
+    runtime = runtime_self_test(cases, answers, sample_per_category=1)
+    selftest["runtime_environment_test"] = runtime
+    selftest["pass"] = bool(selftest["pass"] and runtime["pass"])
     write_json_atomic(out_root / "evaluator-selftest.json", selftest)
-    manifest = {"schema_version": "slipstream.eval_manifest.v1", "created_at": utc_now(), "case_count": len(cases), "categories": dict(counts), "seed_base": EVAL_SEED_BASE, "files": {}, "evaluator_selftest_pass": selftest["pass"], "build_seconds": round(time.time() - started, 3), "separation": "reserved high seeds and eval-* case/episode lineages are excluded from training planner seed ranges"}
+    media_files = list((out_root / "media").glob("*"))
+    manifest = {"schema_version": "slipstream.eval_manifest.v1", "created_at": utc_now(), "case_count": len(cases), "categories": dict(counts), "seed_base": EVAL_SEED_BASE, "files": {}, "evaluator_selftest_pass": selftest["pass"], "runtime_environment_test_pass": runtime["pass"], "media": {"count": len(media_files), "bytes": sum(x.stat().st_size for x in media_files)}, "build_seconds": round(time.time() - started, 3), "separation": "reserved high seeds and eval-* case/episode lineages are excluded from training planner seed ranges"}
     for name in ("cases.jsonl", "sealed_answers.jsonl", "evaluator-selftest.json"):
         manifest["files"][name] = {"sha256": sha256_file(out_root / name), "bytes": (out_root / name).stat().st_size}
     write_json_atomic(out_root / "manifest.json", manifest)

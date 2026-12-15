@@ -1002,11 +1002,15 @@ def release_acceptance():
     robustness_ok = (export_verify_report.get("robustness") or {}).get("pass") is True
     portable_preprocess_ok = preprocessing_report.get("input_source") == "portable_export"
     eval_count = 0
+    eval_runtime_ok = False
     eval_manifest = DATA_ROOT / "exports" / "evaluation" / "manifest.json"
     if eval_manifest.exists():
-        eval_count = (read_json(eval_manifest, {}) or {}).get("case_count", 0)
+        eval_data = read_json(eval_manifest, {}) or {}
+        eval_count = eval_data.get("case_count", 0)
+        eval_runtime_ok = eval_data.get("runtime_environment_test_pass") is True
     gates = dict(audit["gates"])
     gates["eval_pack_4000"] = eval_count >= EVAL_TARGET
+    gates["evaluation_runtime_verified"] = eval_runtime_ok
     gates["cpu_preprocessing_verified"] = cpu_ok
     gates["export_loader_verified"] = export_ok
     gates["export_portability_corruption_verified"] = robustness_ok
