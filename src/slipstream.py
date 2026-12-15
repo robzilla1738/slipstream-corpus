@@ -612,6 +612,13 @@ def cmd_preprocess_check(args):
     return 0 if result["cpu_preprocessing_verified"] else 1
 
 
+def cmd_checkpoint_train(args):
+    from checkpoint import create_train_checkpoint
+    result = create_train_checkpoint(archive=not args.no_archive)
+    print_json(result)
+    return 0
+
+
 def cmd_enqueue(args):
     conn = connect()
     config = json.loads(args.config or "{}")
@@ -686,6 +693,9 @@ def build_parser():
     pc.add_argument("--sample-count", type=int, default=6)
     pc.add_argument("--batch-size", type=int, default=2)
     pc.set_defaults(fn=cmd_preprocess_check)
+    cp = sub.add_parser("checkpoint-train")
+    cp.add_argument("--no-archive", action="store_true")
+    cp.set_defaults(fn=cmd_checkpoint_train)
     s = sub.add_parser("supervise")
     s.add_argument("--interval", type=int, default=5)
     s.add_argument("--once", action="store_true")
