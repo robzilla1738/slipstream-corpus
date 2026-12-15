@@ -34,3 +34,12 @@ Publisher-described noncommercial terms. Excluded unless separate permission is 
 - xlangai/AgentNet (held: raw image archives exceed current VM storage budget; adapter incomplete)
 - Chengheng/Webintosh
 - showlab/ShowUI-web
+
+### generated:native_workbench_fixture
+
+- Revision: `native_workbench.v1`
+- License evidence inspected: original generated fixture in this repository
+- Adapter/collector: `fixtures/native/NativeWorkbench.swift`, `src/native_workbench.py`
+- Use: grade-A generated native Mac work-order workflows using standard AppKit controls
+- Modifications: synthetic values only; no owner data; independent event and submission state verification; final windows remain visible long enough for evidence capture
+- Attribution: Slipstream generated fixture

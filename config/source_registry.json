@@ -1,68 +1,79 @@
 {
   "schema_version": "slipstream.source_registry.v1",
-  "updated_at": "2026-12-15T07:35:00Z",
   "sources": [
     {
-      "source_id": "generated:web_register_fixture",
-      "canonical_url": "local:fixtures/project-register",
-      "revision": "web_register.v1",
-      "retrieval_date": "2026-12-15",
-      "license": "original generated synthetic fixture",
       "allowed_use": "training",
+      "canonical_url": "local:fixtures/project-register",
+      "license": "original generated synthetic fixture",
+      "notes": "Synthetic construction project register; no upstream material.",
+      "retrieval_date": "2026-12-15",
       "review_decision": "admit_generated",
-      "source_split": "generated",
-      "notes": "Synthetic construction project register; no upstream material."
+      "revision": "web_register.v1",
+      "source_id": "generated:web_register_fixture",
+      "source_split": "generated"
     },
     {
-      "source_id": "xlangai/AgentNet",
-      "canonical_url": "https://huggingface.co/datasets/xlangai/AgentNet",
-      "revision": null,
-      "retrieval_date": null,
-      "license": "MIT per initial dataset card; requires pinned revision verification",
       "allowed_use": "unresolved",
+      "canonical_url": "https://huggingface.co/datasets/xlangai/AgentNet",
+      "license": "MIT per initial dataset card; requires pinned revision verification",
+      "retrieval_date": null,
       "review_decision": "hold_storage_infeasible_on_current_vm_and_adapter_incomplete",
+      "revision": null,
+      "source_id": "xlangai/AgentNet",
       "source_split": "official_train_only_when_verified"
     },
     {
-      "source_id": "webagentlab/webchain",
-      "canonical_url": "https://huggingface.co/datasets/webagentlab/webchain",
-      "revision": "59ab57fea3d6270c260b6603418afb93dee8c1ce",
-      "retrieval_date": "2026-12-15",
-      "license": "CC BY 4.0",
       "allowed_use": "training with attribution",
+      "canonical_url": "https://huggingface.co/datasets/webagentlab/webchain",
+      "license": "CC BY 4.0",
+      "retrieval_date": "2026-12-15",
       "review_decision": "admit_official_trace_sft_grade_b_after_checks",
+      "revision": "59ab57fea3d6270c260b6603418afb93dee8c1ce",
+      "source_id": "webagentlab/webchain",
       "source_split": "trace_sft_only_single_lineage"
     },
     {
-      "source_id": "Chengheng/Webintosh",
-      "canonical_url": "https://huggingface.co/datasets/Chengheng/Webintosh",
-      "revision": null,
-      "retrieval_date": null,
-      "license": "Apache-2.0 per initial dataset card; requires pinned revision verification",
       "allowed_use": "unresolved",
+      "canonical_url": "https://huggingface.co/datasets/Chengheng/Webintosh",
+      "license": "Apache-2.0 per initial dataset card; requires pinned revision verification",
+      "retrieval_date": null,
       "review_decision": "hold_until_license_revision_alignment_adapter_complete",
+      "revision": null,
+      "source_id": "Chengheng/Webintosh",
       "source_split": "upstream_train_only"
     },
     {
-      "source_id": "macpaw-research/GUIrilla-Task",
-      "canonical_url": "https://huggingface.co/datasets/macpaw-research/GUIrilla-Task",
-      "revision": null,
-      "retrieval_date": null,
-      "license": "publisher describes noncommercial terms",
       "allowed_use": "excluded",
+      "canonical_url": "https://huggingface.co/datasets/macpaw-research/GUIrilla-Task",
+      "license": "publisher describes noncommercial terms",
+      "retrieval_date": null,
       "review_decision": "exclude_noncommercial_restriction",
+      "revision": null,
+      "source_id": "macpaw-research/GUIrilla-Task",
       "source_split": null
     },
     {
-      "source_id": "cua-lite/GUI-360",
-      "canonical_url": "https://huggingface.co/datasets/cua-lite/GUI-360",
-      "revision": "c6195ff35021eebb35b1335893c2b6aa824aeadf",
-      "retrieval_date": "2026-12-15",
-      "license": "MIT (upstream vyokky/GUI-360 lineage)",
       "allowed_use": "training with attribution",
+      "canonical_url": "https://huggingface.co/datasets/cua-lite/GUI-360",
+      "license": "MIT (upstream vyokky/GUI-360 lineage)",
+      "notes": "Bounded parquet adapter strips inline reasoning and assistant prose; coordinates are scaled into normalized stored-image pixels.",
+      "retrieval_date": "2026-12-15",
       "review_decision": "admit_official_desktop_use_train_grade_b_after_checks",
-      "source_split": "desktop/use/train only",
-      "notes": "Bounded parquet adapter strips inline reasoning and assistant prose; coordinates are scaled into normalized stored-image pixels."
+      "revision": "c6195ff35021eebb35b1335893c2b6aa824aeadf",
+      "source_id": "cua-lite/GUI-360",
+      "source_split": "desktop/use/train only"
+    },
+    {
+      "allowed_use": "training",
+      "canonical_url": "local:fixtures/native/NativeWorkbench.swift",
+      "license": "original generated synthetic fixture",
+      "notes": "Custom AppKit synthetic work-order fixture using standard macOS controls; no owner data. Episodes are verified from independent fixture events and submission payload.",
+      "retrieval_date": "2026-12-15",
+      "review_decision": "admit_generated",
+      "revision": "native_workbench.v1",
+      "source_id": "generated:native_workbench_fixture",
+      "source_split": "generated"
     }
-  ]
+  ],
+  "updated_at": "2026-12-15T07:35:00Z"
 }

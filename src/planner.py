@@ -19,6 +19,7 @@ FAMILY_CAPS = {
     "public_desktop_gui360_grounding": 40000,
     "native_mac_textedit_documents": 200000,
     "native_finder_file_rename": 150000,
+    "native_mac_workbench_work_order": 200000,
     "cross_app_browser_textedit_handoff": 150000,
 }
 
@@ -44,6 +45,7 @@ def plan_next_jobs(conn):
     native_seed = int(state.get("next_native_seed", 90000))
     finder_seed = int(state.get("next_finder_seed", 120000))
     cross_seed = int(state.get("next_cross_seed", 100000))
+    workbench_seed = int(state.get("next_workbench_seed", 150000))
 
     planned = []
     deps = []
@@ -57,6 +59,7 @@ def plan_next_jobs(conn):
     native_n = counts.get("native_mac_textedit_documents", 0)
     finder_n = counts.get("native_finder_file_rename", 0)
     cross_n = counts.get("cross_app_browser_textedit_handoff", 0)
+    workbench_n = counts.get("native_mac_workbench_work_order", 0)
 
     # Milestone-paced batches: large enough to amortize verification/export,
     # small enough that failures and audits remain inspectable.
@@ -118,6 +121,12 @@ def plan_next_jobs(conn):
         planned.append({"job_type": "collect_native_finder", "job_key": key, "episodes": episodes, "start_seed": finder_seed})
         deps.append(key)
         finder_seed += episodes * 41 + 1000
+    if workbench_n < FAMILY_CAPS["native_mac_workbench_work_order"]:
+        episodes = 6
+        key = enqueue(conn, "collect_native_workbench", {"episodes": episodes, "start_seed": workbench_seed, "planner_cycle": cycle}, priority=15)
+        planned.append({"job_type": "collect_native_workbench", "job_key": key, "episodes": episodes, "start_seed": workbench_seed})
+        deps.append(key)
+        workbench_seed += episodes * 43 + 1000
     if cross_n < FAMILY_CAPS["cross_app_browser_textedit_handoff"]:
         episodes = 4
         key = enqueue(conn, "collect_cross_handoff", {"episodes": episodes, "start_seed": cross_seed, "planner_cycle": cycle}, priority=15)
@@ -153,6 +162,7 @@ def plan_next_jobs(conn):
         "next_finder_seed": finder_seed,
         "next_cross_seed": cross_seed,
         "next_recovery_seed": recovery_seed,
+        "next_workbench_seed": workbench_seed,
         "updated_at": utc_now(),
         "last_counts": counts,
     }

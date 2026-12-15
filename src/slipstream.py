@@ -19,8 +19,10 @@ from ledger import (
     fail_job,
     heartbeat,
     job_status_counts,
+    lease_job,
     lease_next,
     log_event,
+    runnable_jobs,
     release_coordinator,
     renew_coordinator,
 )
@@ -198,6 +200,12 @@ def execute_job(conn, row):
         if result.get("accepted_decisions", 0) <= 0:
             raise RuntimeError(f"native Finder collection batch failed: {result}")
         return result, {"accepted_decisions": result.get("accepted_decisions", 0)}, {}
+    if job_type == "collect_native_workbench":
+        native_workbench = fresh_module("native_workbench")
+        result = native_workbench.collect_workbench_batch(episodes=int(config.get("episodes", 4)), start_seed=int(config.get("start_seed", 150000)))
+        if result["accepted_decisions"] <= 0:
+            raise RuntimeError(f"native workbench collection produced no accepted decisions: {result}")
+        return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
     if job_type == "collect_cross_handoff":
         crosscollect = fresh_module("crosscollect")
         if config.get("episodes"):
@@ -292,6 +300,26 @@ def cmd_run_job(args):
     return 0 if ok else 1
 
 
+def job_resource_class(job_type):
+    if job_type.startswith("collect_native") or job_type.startswith("collect_cross") or job_type.startswith("collect_web"):
+        return "screen"
+    if job_type.startswith("ingest_"):
+        return "ingest"
+    if job_type in {"verify_scan", "export", "verify_export", "qwen_cpu_check", "audit", "release_check", "build_eval_pack"}:
+        return "pipeline"
+    return "misc"
+
+
+def spawn_leased_job(row):
+    key = row["job_key"]
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parent)
+    return subprocess.Popen(
+        [sys.executable, str(Path(__file__).resolve()), "run-job", key],
+        cwd=str(PROJECT_ROOT), env=env,
+    )
+
+
 def cmd_supervise(args):
     conn = connect()
     if not acquire_coordinator(conn, lease_seconds=max(90, args.interval * 4)):
@@ -299,24 +327,77 @@ def cmd_supervise(args):
         return 2
     SUPERVISOR_PID.write_text(str(os.getpid()))
     STOP_FILE.unlink(missing_ok=True)
-    log_event(conn, "supervisor_started", {"pid": os.getpid(), "interval": args.interval})
+    log_event(conn, "supervisor_started", {"pid": os.getpid(), "interval": args.interval, "mode": "parallel"})
     processed = 0
+    running = {}
+    resource_limits = {"screen": 1, "ingest": 1, "pipeline": 1, "misc": 1}
+    total_limit = 3
     try:
         while not STOP_FILE.exists():
             renew_coordinator(conn, lease_seconds=max(90, args.interval * 4), state=machine_state())
-            row = lease_next(conn, lease_seconds=max(1800, args.interval * 20))
-            if row:
-                run_leased_job(row)
-                processed += 1
-                if args.once:
-                    break
-            else:
-                if args.once:
-                    break
-                time.sleep(args.interval)
-            if args.max_jobs and processed >= args.max_jobs:
+            for key, item in list(running.items()):
+                rc = item["process"].poll()
+                if rc is None:
+                    continue
+                row_now = conn.execute("SELECT status FROM jobs WHERE job_key=?", (key,)).fetchone()
+                if row_now and row_now["status"] in ("leased", "running"):
+                    fail_job(conn, key, f"worker process exited rc={rc} without recording completion", retry=True)
+                log_event(conn, "worker_reaped", {"returncode": rc}, key)
+                del running[key]
+
+            if args.once and not running:
+                row = lease_next(conn, lease_seconds=max(1800, args.interval * 20))
+                if row:
+                    run_leased_job(row)
+                    processed += 1
                 break
+
+            while len(running) < total_limit:
+                candidates = runnable_jobs(conn)
+                chosen = None
+                for candidate in candidates:
+                    if candidate["job_key"] in running:
+                        continue
+                    resource = job_resource_class(candidate["job_type"])
+                    used = sum(1 for item in running.values() if item["resource"] == resource)
+                    if used < resource_limits.get(resource, 1):
+                        chosen = (candidate, resource)
+                        break
+                if not chosen:
+                    break
+                candidate, resource = chosen
+                leased = lease_job(conn, candidate["job_key"], lease_seconds=max(1800, args.interval * 20))
+                if not leased:
+                    break
+                try:
+                    proc = spawn_leased_job(leased)
+                    running[leased["job_key"]] = {"process": proc, "resource": resource, "started_at": time.time()}
+                    processed += 1
+                except Exception as exc:
+                    fail_job(conn, leased["job_key"], "".join(traceback.format_exception_only(type(exc), exc)).strip(), retry=True)
+                    break
+            if args.max_jobs and processed >= args.max_jobs and not running:
+                break
+            if not running and not runnable_jobs(conn):
+                if args.max_jobs or args.once:
+                    break
+            time.sleep(args.interval)
     finally:
+        for key, item in list(running.items()):
+            try:
+                item["process"].terminate()
+            except Exception:
+                pass
+        time.sleep(0.2)
+        for key, item in list(running.items()):
+            if item["process"].poll() is None:
+                try:
+                    item["process"].kill()
+                except Exception:
+                    pass
+            row_now = conn.execute("SELECT status FROM jobs WHERE job_key=?", (key,)).fetchone()
+            if row_now and row_now["status"] in ("leased", "running"):
+                fail_job(conn, key, "supervisor stopped while worker was active", retry=True)
         release_coordinator(conn)
         try:
             SUPERVISOR_PID.unlink()

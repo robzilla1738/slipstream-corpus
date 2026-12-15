@@ -180,3 +180,15 @@ class RecoveryWorkflowTests(unittest.TestCase):
             self.assertGreaterEqual(len(actions), 5)
             self.assertIn("incorrect or missing", task["instruction"])
         self.assertEqual(seen, set(DISTURBANCES))
+
+class NativeWorkbenchTests(unittest.TestCase):
+    def test_workbench_task_and_actions_are_complete(self):
+        from native_workbench import generate_workbench_task, planned_actions
+        task = generate_workbench_task(150000)
+        self.assertEqual(task["family"], "native_mac_workbench_work_order")
+        self.assertNotEqual(task["priority"], task["initial_priority"])
+        self.assertNotEqual(task["senior_review"], task["initial_review"])
+        actions = planned_actions(task)
+        self.assertEqual(len(actions), 10)
+        self.assertEqual(actions[-1], {"op": "report_result", "result": "submitted"})
+        self.assertIn("Native Workbench", task["instruction"])

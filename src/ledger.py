@@ -224,6 +224,37 @@ def lease_next(conn, worker=None, lease_seconds=120):
         raise
 
 
+def runnable_jobs(conn, limit=30):
+    reclaim_expired(conn)
+    rows = conn.execute(
+        "SELECT * FROM jobs WHERE status='queued' ORDER BY priority ASC, created_at ASC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    return [row for row in rows if dependencies_complete(conn, json.loads(row["depends_on"]))]
+
+
+def lease_job(conn, job_key, worker=None, lease_seconds=120):
+    worker = worker or host_worker_id()
+    now = time.time()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        row = conn.execute("SELECT * FROM jobs WHERE job_key=? AND status='queued'", (job_key,)).fetchone()
+        if not row or not dependencies_complete(conn, json.loads(row["depends_on"])):
+            conn.execute("COMMIT")
+            return None
+        conn.execute(
+            """UPDATE jobs SET status='leased', worker=?, lease_until=?, heartbeat_at=?, attempt=attempt+1, updated_at=?, error=NULL
+               WHERE job_key=? AND status='queued'""",
+            (worker, now + lease_seconds, now, utc_now(), job_key),
+        )
+        log_event(conn, "job_leased", {"worker": worker, "attempt": row["attempt"] + 1}, job_key)
+        conn.execute("COMMIT")
+        return conn.execute("SELECT * FROM jobs WHERE job_key=?", (job_key,)).fetchone()
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+
 def heartbeat(conn, job_key: str, worker: str, lease_seconds=120) -> None:
     now = time.time()
     conn.execute(
