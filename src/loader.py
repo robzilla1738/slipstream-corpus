@@ -25,7 +25,13 @@ class SlipstreamDataset:
     def __init__(self, root):
         self.root = Path(root)
         self.manifest = read_json(self.root / "manifest.json", {})
-        self.media = (read_json(self.root / "media_manifest.json", {}) or {}).get("media", {})
+        media_json = read_json(self.root / "media_manifest.json", {}) or {}
+        self.media = media_json.get("media", {}) if media_json else {}
+        media_jsonl = self.root / "media_manifest.jsonl"
+        if media_jsonl.exists():
+            for row in read_jsonl(media_jsonl):
+                if row.get("image"):
+                    self.media[row["image"]] = {"file": row.get("file"), "sha256": row.get("sha256")}
         if not self.manifest or not self.media:
             raise FileNotFoundError(f"incomplete Slipstream export at {self.root}")
 
@@ -101,6 +107,6 @@ def verify_export(root, full=True):
             result["errors"].append(f"row_count:{split}:expected_{expected}_got_{count}")
     result["checks"]["row_counts"] = not any(str(x).startswith("row_count:") for x in result["errors"])
     result["checks"]["images"] = not any(str(x).startswith("image:") for x in result["errors"])
-    result["checks"]["portable_media_refs"] = not any(str(k).startswith("/") for k in ds.media)
+    result["checks"]["portable_media_refs"] = all(not str(v.get("file", "")).startswith("/") and ".." not in Path(str(v.get("file", ""))).parts for v in ds.media.values())
     result["pass"] = not result["errors"] and all(result["checks"].values())
     return result

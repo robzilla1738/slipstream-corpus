@@ -30,7 +30,7 @@ PYTHONPATH=src .venv/bin/python src/slipstream.py preprocess-check
 PYTHONPATH=src .venv/bin/python src/slipstream.py release
 ```
 
-`doctor`, parallel controlled web collection (register, form and grid fixtures), native TextEdit collection, bounded WebChain import, integrity tests, export, and pinned Qwen CPU preprocessing checks have been executed locally. `release` is expected to fail until the mission acceptance gates are met.
+`doctor`, parallel controlled web collection (register, form and grid fixtures), granular native TextEdit collection, Browser→TextEdit cross-app handoff collection, bounded WebChain import, integrity tests, incremental immutable export, and pinned Qwen CPU preprocessing checks have been executed locally. `release` is expected to fail until the mission acceptance gates are met.
 
 ## Data locations
 
@@ -53,4 +53,4 @@ image = ds.load_image(row)
 print(row["decision_id"], image.size, row["target"])
 ```
 
-This reads media through the export-local `media_manifest.json`; canonical rows are not rewritten for a specific machine path.
+This reads media through the export-local `media_manifest.json` or append-only `media_manifest.jsonl`; canonical rows are not rewritten for a specific machine path. Export shards and media payloads are immutable once written, while the compact manifest is regenerated as new shards arrive.

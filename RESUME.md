@@ -1,6 +1,6 @@
 # Slipstream machine recovery state
 
-Last verified checkpoint: 2026-12-15T06:40Z — autonomous planner cycles are running; controlled web register/form/grid families, native TextEdit episodes and bounded WebChain imports validate through scan/export/Qwen/audit. Cycle-2 audit indexed 3,256 valid decisions before later cycle-3 additions. Cycle-2 audit found 13 WebChain step-numbering defects; those canonical files were renumbered and the importer was fixed. Cycle-2 leakage findings were stale generator constants; generators and existing rows were migrated. Re-run audit before treating those repairs as proven.
+Last verified checkpoint: 2026-12-15T06:58Z — full source revalidation indexed 7,705 records with zero structural errors, including 6 retained grade-C diagnostic rows from two failed desktop episodes. Incremental immutable export wrote 7,699 eligible rows and full portable loader verification passed all 7,699 rows/images in 9.7 seconds. A repaired supervisor is now running a fresh autonomous planner chain with controlled web, WebChain, granular native TextEdit, and cross-app Browser→TextEdit collection. Chain-level proof of the new incremental export path is still pending.
 
 Project root: `/Users/devin/repos/Slipstream`
 Durable data root: `/Users/devin/repos/Slipstream/data` (local VM disk; no external persistent volume is attached)
@@ -34,6 +34,7 @@ Live jobs: inspect `status` and `logs/supervisor.log`. Never start a second supe
 Known boundaries:
 1. Local supervisor processes do not survive VM sleep/shutdown. The Devin reminder can wake the agent, but a literal reminder-triggered wake has not yet been observed end-to-end.
 2. No external durable volume exists. The only corpus copy is on the guest disk.
-3. Native macOS coverage is still a single narrow TextEdit workflow and is far below the target mix.
-4. Cross-app workflows, public desktop imports, supplemental grounding, contrastive/recovery/correction mixes and the sealed evaluation pack are not yet built.
-5. Export verification is implemented but must pass in the autonomous chain before being treated as proven.
+3. Native macOS coverage is still a single TextEdit workflow family, although it is now granular and step-verified; it is far below the target mix.
+4. Cross-app Browser→TextEdit handoff exists as one workflow family, but public desktop imports, supplemental grounding, contrastive/recovery/correction mixes and the sealed evaluation pack are not yet built.
+5. Incremental export verification has passed manually at full depth, but must pass in the autonomous chain before being treated as proven.
+6. Hundreds of substantively distinct workflow templates are still required; current caps are diversity guards, not quality exemptions.

@@ -3,7 +3,7 @@ import shutil
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from ledger import connect, log_event
+from ledger import connect, log_event, migrate
 from util import (
     DATA_ROOT,
     PROJECT_ROOT,
@@ -79,14 +79,36 @@ def split_for_group(group: str) -> str:
     return "train"
 
 
-def scan_and_index(conn=None):
+def scan_and_index(conn=None, full=False):
+    """Incrementally validate and index immutable episode files.
+
+    Normal scans validate only new or changed episodes; unchanged episodes are
+    represented by episode_scan_state. Release audit can request full=True to
+    revalidate every canonical row and image from source.
+    """
     conn = conn or connect()
+    migrate(conn)
     stats = Counter()
     errors = []
-    seen_ids = set()
-    seen_dedup = set()
     rows = []
-    for epdir in iter_episode_dirs() or []:
+    state_updates = []
+    episode_paths = list(iter_episode_dirs() or [])
+    existing_states = {}
+    if not full:
+        existing_states = {r["episode_path"]: dict(r) for r in conn.execute("SELECT * FROM episode_scan_state")}
+    scan_state_empty = not existing_states
+    for epdir in episode_paths:
+        rel_episode = str(epdir.relative_to(PROJECT_ROOT))
+        decisions_path = epdir / "decisions.jsonl"
+        try:
+            ep_stat = (epdir / "episode.json").stat()
+            dec_stat = decisions_path.stat() if decisions_path.exists() else None
+        except OSError:
+            continue
+        prior = existing_states.get(rel_episode)
+        if prior and dec_stat and prior["episode_mtime"] == ep_stat.st_mtime and prior["decisions_mtime"] == dec_stat.st_mtime and prior["decisions_size"] == dec_stat.st_size:
+            stats["skipped_unchanged_episodes"] += 1
+            continue
         summary, decisions = load_episode(epdir)
         ep_pass = summary.get("final_verdict") in ("pass", "curated")
         episode_errors_by_step = defaultdict(list)
@@ -98,45 +120,60 @@ def scan_and_index(conn=None):
             expected_post = nxt.get("input", {}).get("observation", {}).get("frame_id")
             if prev.get("audit_only", {}).get("grade") == "A" and prev.get("audit_only", {}).get("post_frame") != expected_post:
                 episode_errors_by_step[prev.get("step")].append("episode:post_frame_link_mismatch")
+        ep_rows = []
+        ep_invalid = 0
+        batch_ids = set()
+        batch_dedup = set()
         for rec in decisions:
             stats["records"] += 1
             errs = validate_decision_record(rec)
             errs.extend(episode_errors_by_step.get(rec.get("step"), []))
-            if rec.get("decision_id") in seen_ids:
+            decision_id = rec.get("decision_id")
+            dedup_key = rec.get("dedup", {}).get("key")
+            if decision_id in batch_ids:
                 errs.append("duplicate:decision_id")
-            if rec.get("dedup", {}).get("key") in seen_dedup:
+            if dedup_key in batch_dedup:
                 errs.append("duplicate:dedup_key")
-            seen_ids.add(rec.get("decision_id"))
-            seen_dedup.add(rec.get("dedup", {}).get("key"))
-            if not ep_pass:
-                errs.append("episode:not_pass")
+            batch_ids.add(decision_id); batch_dedup.add(dedup_key)
+            if decision_id and dedup_key and not (full or scan_state_empty):
+                existing = conn.execute("SELECT decision_id FROM decisions_index WHERE decision_id=? OR dedup_hash=? LIMIT 1", (decision_id, dedup_key)).fetchone()
+                if existing:
+                    errs.append("duplicate:already_indexed")
             if errs:
                 stats["invalid"] += 1
-                errors.append({"decision_id": rec.get("decision_id"), "errors": errs, "path": str(epdir.relative_to(PROJECT_ROOT))})
+                ep_invalid += 1
+                errors.append({"decision_id": decision_id, "errors": sorted(set(errs)), "path": rel_episode})
                 continue
-            grade = rec["audit_only"].get("grade", "C")
+            grade = rec["audit_only"].get("grade", "C") if ep_pass else "C"
             split = split_for_group(rec["task"].get("split_group", rec.get("episode_id", "unknown")))
             row = {
-                "decision_id": rec["decision_id"],
-                "episode_id": rec["episode_id"],
-                "split": split,
-                "grade": grade,
-                "family": rec["task"].get("family"),
-                "primary_origin": rec["provenance"].get("primary_origin"),
-                "dedup_hash": rec["dedup"]["key"],
-                "frame_hash": rec["input"]["observation"].get("image_sha256"),
-                "target_hash": stable_hash(rec["target"]),
-                "path": str((epdir / "decisions.jsonl").relative_to(PROJECT_ROOT)),
-                "export_eligible": 1 if grade in ("A", "B") else 0,
+                "decision_id": rec["decision_id"], "episode_id": rec["episode_id"], "split": split, "grade": grade,
+                "family": rec["task"].get("family"), "primary_origin": rec["provenance"].get("primary_origin"),
+                "dedup_hash": rec["dedup"]["key"], "frame_hash": rec["input"]["observation"].get("image_sha256"),
+                "target_hash": stable_hash(rec["target"]), "path": str((epdir / "decisions.jsonl").relative_to(PROJECT_ROOT)),
+                "export_eligible": 1 if ep_pass and grade in ("A", "B") else 0,
             }
-            rows.append(row)
+            ep_rows.append(row)
             stats["valid"] += 1
             stats[f"split:{split}"] += 1
             stats[f"grade:{grade}"] += 1
             stats[f"origin:{row['primary_origin']}"] += 1
+            if not ep_pass:
+                stats["excluded_episode_records"] += 1
+        rows.extend(ep_rows)
+        state_updates.append({
+            "episode_path": rel_episode, "episode_mtime": ep_stat.st_mtime,
+            "decisions_mtime": dec_stat.st_mtime if dec_stat else 0.0, "decisions_size": dec_stat.st_size if dec_stat else 0,
+            "record_count": len(decisions), "valid_count": len(ep_rows), "invalid_count": ep_invalid,
+            "status": "valid" if ep_rows and not ep_invalid else ("invalid" if decisions else "empty"),
+        })
     conn.execute("BEGIN IMMEDIATE")
     try:
-        conn.execute("DELETE FROM decisions_index")
+        # Migration path: before episode_scan_state existed there was only a
+        # transient full index. Rebuild once so immutable scan state and index
+        # agree; after that scans are incremental.
+        if full or scan_state_empty:
+            conn.execute("DELETE FROM decisions_index")
         for row in rows:
             conn.execute(
                 """INSERT INTO decisions_index(decision_id,episode_id,split,grade,family,primary_origin,dedup_hash,frame_hash,target_hash,path,export_eligible,created_at)
@@ -146,12 +183,19 @@ def scan_and_index(conn=None):
                     row["dedup_hash"], row["frame_hash"], row["target_hash"], row["path"], row["export_eligible"], utc_now(),
                 ),
             )
-        log_event(conn, "scan_indexed", {"stats": dict(stats), "error_count": len(errors)})
+        for st in state_updates:
+            conn.execute(
+                """INSERT OR REPLACE INTO episode_scan_state(episode_path,episode_mtime,decisions_mtime,decisions_size,scanned_at,record_count,valid_count,invalid_count,status)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                (st["episode_path"], st["episode_mtime"], st["decisions_mtime"], st["decisions_size"], utc_now(), st["record_count"], st["valid_count"], st["invalid_count"], st["status"]),
+            )
+        log_event(conn, "scan_indexed", {"stats": dict(stats), "error_count": len(errors), "incremental": not full})
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
         raise
-    report = {"generated_at": utc_now(), "stats": dict(stats), "errors": errors[:200], "error_count": len(errors)}
+    indexed_total = conn.execute("SELECT COUNT(*) n FROM decisions_index").fetchone()["n"]
+    report = {"generated_at": utc_now(), "stats": dict(stats), "errors": errors[:200], "error_count": len(errors), "indexed_total": indexed_total, "incremental": not full, "episodes_seen": len(episode_paths), "episodes_scanned": len(state_updates)}
     write_json_atomic(REPORTS_ROOT / "scan.json", report)
     return report
 
@@ -404,83 +448,147 @@ def throughput_report(conn, total_decisions):
     return result
 
 
+def _canonical_rows_for_index(index_rows):
+    by_path = defaultdict(set)
+    for row in index_rows:
+        by_path[row["path"]].add(row["decision_id"])
+    found = {}
+    for rel_path, wanted in by_path.items():
+        path = PROJECT_ROOT / rel_path
+        for rec in read_jsonl(path):
+            if rec.get("decision_id") in wanted:
+                found[rec["decision_id"]] = rec
+    missing = [(r["decision_id"], r["path"]) for r in index_rows if r["decision_id"] not in found]
+    if missing:
+        raise RuntimeError(f"canonical rows missing for indexed decisions: {missing[:5]}")
+    return found
+
+
+def _portable_media_relpath(image):
+    rel = Path(image)
+    try:
+        return Path("media") / rel.relative_to("data")
+    except ValueError:
+        return Path("media") / "external" / rel.name
+
+
 def export_splits(out_root=None, shard_rows=5000):
+    """Incrementally export newly indexed eligible decisions into immutable shards.
+
+    Shards and hardlinked media are append-only. Mutable indexes (manifest.json and
+    media_manifest.jsonl) are regenerated/appended as cheap portability metadata;
+    SHA256SUMS covers immutable shard and media payloads. A release-time full
+    verification re-reads those payloads independently.
+    """
     conn = connect()
+    migrate(conn)
     scan = scan_and_index(conn)
     out_root = Path(out_root or DATA_ROOT / "exports" / "current")
-    if out_root.exists():
+    shard_count = conn.execute("SELECT COUNT(*) n FROM export_shards").fetchone()["n"]
+    if shard_count == 0 and out_root.exists():
         shutil.rmtree(out_root)
     out_root.mkdir(parents=True, exist_ok=True)
+    new_index_rows = [dict(r) for r in conn.execute(
+        """SELECT d.* FROM decisions_index d LEFT JOIN exported_decisions e ON e.decision_id=d.decision_id
+           WHERE d.export_eligible=1 AND e.decision_id IS NULL ORDER BY d.decision_id"""
+    )]
+    canonical = _canonical_rows_for_index(new_index_rows)
     rows_by_split = defaultdict(list)
-    # Reload canonical rows once and group by indexed decision id.
-    indexed = {r["decision_id"]: dict(r) for r in conn.execute("SELECT * FROM decisions_index WHERE export_eligible=1")}
-    for epdir in iter_episode_dirs() or []:
-        _summary, decisions = load_episode(epdir)
-        for rec in decisions:
-            meta = indexed.get(rec["decision_id"])
-            if meta:
-                rows_by_split[meta["split"]].append({"canonical": rec, "decision_id": rec["decision_id"], "split": meta["split"], "grade": meta["grade"], "family": meta["family"], "primary_origin": meta["primary_origin"]})
-    manifest = {"schema_version": "slipstream.export_manifest.v1", "created_at": utc_now(), "splits": {}, "format": "jsonl+optional-parquet", "scan_error_count": scan["error_count"]}
+    for meta in new_index_rows:
+        rec = canonical[meta["decision_id"]]
+        rows_by_split[meta["split"]].append({"canonical": rec, "decision_id": rec["decision_id"], "split": meta["split"], "grade": meta["grade"], "family": meta["family"], "primary_origin": meta["primary_origin"]})
+    new_sums = []
+    media_lines = []
     for split, rows in sorted(rows_by_split.items()):
         rows.sort(key=lambda r: r["decision_id"])
         split_dir = out_root / split
         split_dir.mkdir(parents=True, exist_ok=True)
-        shards = []
-        for shard_idx in range(0, len(rows), shard_rows):
-            part = rows[shard_idx:shard_idx + shard_rows]
-            shard_name = f"{split}-{shard_idx//shard_rows:05d}.jsonl"
+        start_idx = conn.execute("SELECT COUNT(DISTINCT shard_file) n FROM export_shards WHERE split=?", (split,)).fetchone()["n"]
+        for chunk_idx in range(0, len(rows), shard_rows):
+            shard_no = start_idx + chunk_idx // shard_rows
+            part = rows[chunk_idx:chunk_idx + shard_rows]
+            shard_name = f"{split}-{shard_no:05d}.jsonl"
             data = "".join(json.dumps(x["canonical"], sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n" for x in part).encode("utf-8")
             write_bytes_atomic(split_dir / shard_name, data)
-            shard_rec = {"file": str((split_dir / shard_name).relative_to(out_root)), "rows": len(part), "sha256": sha256_bytes(data), "format": "jsonl"}
+            shard_sha = sha256_bytes(data)
+            shard_rel = str((split_dir / shard_name).relative_to(out_root))
+            parquet_rel = None; parquet_sha = None
             try:
                 import pyarrow as pa
                 import pyarrow.parquet as pq
                 table = pa.table({
-                    "decision_id": [x["decision_id"] for x in part],
-                    "episode_id": [x["canonical"]["episode_id"] for x in part],
-                    "split": [x["split"] for x in part],
-                    "grade": [x["grade"] for x in part],
-                    "family": [x["family"] for x in part],
-                    "primary_origin": [x["primary_origin"] for x in part],
-                    "step": [x["canonical"]["step"] for x in part],
+                    "decision_id": [x["decision_id"] for x in part], "episode_id": [x["canonical"]["episode_id"] for x in part],
+                    "split": [x["split"] for x in part], "grade": [x["grade"] for x in part], "family": [x["family"] for x in part],
+                    "primary_origin": [x["primary_origin"] for x in part], "step": [x["canonical"]["step"] for x in part],
                     "canonical_json": [json.dumps(x["canonical"], sort_keys=True, separators=(",", ":"), ensure_ascii=False) for x in part],
                 })
                 parquet_name = shard_name.replace(".jsonl", ".parquet")
                 pq.write_table(table, split_dir / parquet_name, compression="zstd")
-                shard_rec["parquet_file"] = str((split_dir / parquet_name).relative_to(out_root))
-                shard_rec["parquet_sha256"] = sha256_file(split_dir / parquet_name)
-            except Exception as exc:
-                shard_rec["parquet_error"] = str(exc)
-            shards.append(shard_rec)
-        manifest["splits"][split] = {"rows": len(rows), "shards": shards}
-    media_manifest = {}
-    media_root = out_root / "media"
-    for rows in rows_by_split.values():
-        for item in rows:
-            image = item["canonical"].get("input", {}).get("observation", {}).get("image")
-            if not image or image in media_manifest:
+                parquet_rel = str((split_dir / parquet_name).relative_to(out_root)); parquet_sha = sha256_file(split_dir / parquet_name)
+            except Exception:
+                parquet_rel = None; parquet_sha = None
+            # Media are content-addressed immutable blobs. Hardlink once, then
+            # record the source-validated digest without rereading every frame.
+            for x in part:
+                image = x["canonical"].get("input", {}).get("observation", {}).get("image")
+                digest = x["canonical"].get("input", {}).get("observation", {}).get("image_sha256")
+                if not image or conn.execute("SELECT 1 FROM export_media WHERE image=?", (image,)).fetchone():
+                    continue
+                src = PROJECT_ROOT / image
+                if not src.exists():
+                    raise RuntimeError(f"missing source media during export: {image}")
+                rel_media = _portable_media_relpath(image)
+                dst = out_root / rel_media
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if not dst.exists():
+                    try:
+                        import os
+                        os.link(src, dst)
+                    except OSError:
+                        shutil.copy2(src, dst)
+                conn.execute("INSERT OR IGNORE INTO export_media(image,file,sha256,exported_at) VALUES(?,?,?,?)", (image, str(rel_media), digest, utc_now()))
+                media_lines.append({"image": image, "file": str(rel_media), "sha256": digest})
+                new_sums.append(f"{digest}  {rel_media}")
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute("INSERT INTO export_shards(shard_file,split,rows,sha256,parquet_file,parquet_sha256,created_at) VALUES(?,?,?,?,?,?,?)", (shard_rel, split, len(part), shard_sha, parquet_rel, parquet_sha, utc_now()))
+                for x in part:
+                    conn.execute("INSERT INTO exported_decisions(decision_id,split,shard_file,exported_at) VALUES(?,?,?,?)", (x["decision_id"], split, shard_rel, utc_now()))
+                log_event(conn, "export_shard_written", {"shard": shard_rel, "rows": len(part), "split": split})
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            new_sums.append(f"{shard_sha}  {shard_rel}")
+            if parquet_rel and parquet_sha:
+                new_sums.append(f"{parquet_sha}  {parquet_rel}")
+    # Append immutable payload checksums and media mappings. Rare retry duplicates
+    # are benign because both path and digest are deterministic.
+    if new_sums:
+        with open(out_root / "SHA256SUMS", "a", encoding="utf-8") as fh:
+            fh.write("\n".join(new_sums) + "\n")
+    if media_lines:
+        with open(out_root / "media_manifest.jsonl", "a", encoding="utf-8") as fh:
+            for line in media_lines:
+                fh.write(json.dumps(line, sort_keys=True, separators=(",", ":")) + "\n")
+    # Rebuild compact manifest from immutable shard metadata. This is linear in
+    # shard count (hundreds at target scale), not row or frame count.
+    manifest = {"schema_version": "slipstream.export_manifest.v2", "created_at": utc_now(), "splits": {}, "format": "immutable-jsonl+optional-parquet+portable-media", "scan_error_count": scan["error_count"], "incremental": True}
+    shard_rows_db = conn.execute("SELECT * FROM export_shards ORDER BY split,shard_file").fetchall()
+    counts = conn.execute("SELECT split,COUNT(*) n FROM exported_decisions GROUP BY split").fetchall()
+    row_counts = {r["split"]: r["n"] for r in counts}
+    for split in sorted(row_counts):
+        shards = []
+        for r in shard_rows_db:
+            if r["split"] != split:
                 continue
-            src = PROJECT_ROOT / image
-            if not src.exists():
-                continue
-            rel_media = Path("media") / src.parent.name / src.name
-            dst = out_root / rel_media
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            if not dst.exists():
-                try:
-                    import os
-                    os.link(src, dst)
-                except OSError:
-                    shutil.copy2(src, dst)
-            media_manifest[image] = {"file": str(rel_media), "sha256": sha256_file(dst)}
-    write_json_atomic(out_root / "media_manifest.json", {"schema_version": "slipstream.media_manifest.v1", "created_at": utc_now(), "media": media_manifest, "count": len(media_manifest)})
+            rec = {"file": r["shard_file"], "rows": r["rows"], "sha256": r["sha256"], "format": "jsonl"}
+            if r["parquet_file"]:
+                rec["parquet_file"] = r["parquet_file"]; rec["parquet_sha256"] = r["parquet_sha256"]
+            shards.append(rec)
+        manifest["splits"][split] = {"rows": row_counts[split], "shards": shards}
     write_json_atomic(out_root / "manifest.json", manifest)
-    sums = []
-    for path in sorted(out_root.rglob("*")):
-        if path.is_file() and path.name != "SHA256SUMS":
-            sums.append(f"{sha256_file(path)}  {path.relative_to(out_root)}")
-    write_bytes_atomic(out_root / "SHA256SUMS", ("\n".join(sums) + "\n").encode("utf-8"))
-    return {"out_root": str(out_root.relative_to(PROJECT_ROOT)), "manifest": manifest}
+    return {"out_root": str(out_root.relative_to(PROJECT_ROOT)), "manifest": manifest, "new_rows": len(new_index_rows), "incremental": True}
 
 
 def audit_corpus():

@@ -8,6 +8,7 @@ from urllib.parse import urlparse, parse_qs
 from util import PROJECT_ROOT, write_bytes_atomic, utc_now
 from form_fixture import render_form_page
 from grid_fixture import render_grid_page
+from cross_fixture import render_cross_page
 
 TRADES = ["Electrical", "Plumbing", "HVAC", "Framing", "Concrete"]
 STATUSES = ["Overdue", "Pending", "Approved", "Draft"]
@@ -156,6 +157,14 @@ def make_handler(state: FixtureState):
                     self._send(b"unknown episode", status=404, ctype="text/plain")
                     return
                 self._send(render_grid_page(task))
+                return
+            if parsed.path == "/cross":
+                episode = qs.get("episode", [""])[0]
+                task = state.tasks.get(episode)
+                if not task:
+                    self._send(b"unknown episode", status=404, ctype="text/plain")
+                    return
+                self._send(render_cross_page(task))
                 return
             self._send(b"not found", status=404, ctype="text/plain")
 

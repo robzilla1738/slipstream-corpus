@@ -171,6 +171,8 @@ def collect_form_episode(seed, headless=True, actor="scripted_expert", episode_i
             for i, rec in enumerate(decisions):
                 rec["audit_only"]["post_frame"] = decisions[i + 1]["input"]["observation"]["frame_id"] if i + 1 < len(decisions) else rec["input"]["observation"]["frame_id"]
                 rec["audit_only"]["episode_verified"] = final_ok
+                if not final_ok:
+                    rec["audit_only"]["grade"] = "C"
             browser.close()
     except Exception as exc:
         error = "".join(traceback.format_exception_only(type(exc), exc)).strip()

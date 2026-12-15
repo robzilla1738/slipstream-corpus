@@ -340,6 +340,8 @@ def collect_web_episode(seed: int, headless=True, actor="scripted_expert", episo
                 else:
                     rec["audit_only"]["post_frame"] = rec["input"]["observation"]["frame_id"] if rec["target"].get("op") == "report_result" else None
                 rec["audit_only"]["episode_verified"] = final_ok
+                if not final_ok:
+                    rec["audit_only"]["grade"] = "C"
             browser.close()
     except Exception as exc:
         error = "".join(traceback.format_exception_only(type(exc), exc)).strip()

@@ -171,9 +171,25 @@ def execute_job(conn, row):
         return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
     if job_type == "collect_native_textedit":
         native_textedit = fresh_module("native_textedit")
+        if config.get("episodes"):
+            result = native_textedit.collect_textedit_batch(episodes=int(config.get("episodes", 3)), start_seed=int(config.get("start_seed", config.get("seed", 90000))))
+            if result.get("accepted_decisions", 0) <= 0:
+                raise RuntimeError(f"native collection batch failed: {result}")
+            return result, {"accepted_decisions": result.get("accepted_decisions", 0)}, {}
         result = native_textedit.collect_textedit_episode(seed=int(config.get("seed", 7000)), episode_id=config.get("episode_id"))
         if not result.get("ok"):
             raise RuntimeError(f"native collection failed: {result}")
+        return result, {"accepted_decisions": result.get("decisions", 0)}, {}
+    if job_type == "collect_cross_handoff":
+        crosscollect = fresh_module("crosscollect")
+        if config.get("episodes"):
+            result = crosscollect.collect_cross_batch(episodes=int(config.get("episodes", 1)), start_seed=int(config.get("start_seed", config.get("seed", 100000))))
+            if result.get("accepted_decisions", 0) <= 0:
+                raise RuntimeError(f"cross-app collection batch failed: {result}")
+            return result, {"accepted_decisions": result.get("accepted_decisions", 0)}, {}
+        result = crosscollect.collect_cross_episode(seed=int(config.get("seed", 100000)), episode_id=config.get("episode_id"))
+        if not result.get("ok"):
+            raise RuntimeError(f"cross-app collection failed: {result}")
         return result, {"accepted_decisions": result.get("decisions", 0)}, {}
     if job_type == "plan_next":
         import importlib

@@ -84,6 +84,26 @@ class IntegrityTests(unittest.TestCase):
         errors = validate_decision_record(rec)
         self.assertNotIn("bad:positive_without_episode_proof", errors)
 
+    def test_grid_checker_rejects_wrong_search_filter(self):
+        from gridcollect import generate_grid_task, grid_verify
+        task = generate_grid_task(70001, "grid-negative-test")
+        check = grid_verify(task, {"op": "type", "control": "grid-search"}, {"search": "RFI-999", "visible_ids": ["RFI-999"]}, None)
+        self.assertFalse(check["step_verified"])
+
+    def test_grid_checker_rejects_unmatched_final_save(self):
+        from gridcollect import generate_grid_task, grid_verify
+        task = generate_grid_task(70002, "grid-negative-test")
+        save = {"row_id": task["target_id"], "status": task["target_status"], "note": "wrong note"}
+        check = grid_verify(task, {"op": "report_result"}, {"visible_ids": [task["target_id"]]}, save)
+        self.assertFalse(check["step_verified"])
+
+    def test_cross_task_expected_content_replaces_pending_code(self):
+        from crosscollect import generate_cross_task
+        task = generate_cross_task(101001, "cross-negative-test")
+        self.assertIn(task["reference_code"], task["expected_content"])
+        self.assertNotIn("PENDING-CODE", task["expected_content"])
+        self.assertIn("closing line", task["expected_content"])
+
 
 if __name__ == "__main__":
     unittest.main()

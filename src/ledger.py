@@ -81,6 +81,46 @@ def migrate(conn: sqlite3.Connection) -> None:
           heartbeat_at REAL NOT NULL,
           state TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS episode_scan_state (
+          episode_path TEXT PRIMARY KEY,
+          episode_mtime REAL NOT NULL,
+          decisions_mtime REAL NOT NULL,
+          decisions_size INTEGER NOT NULL,
+          scanned_at TEXT NOT NULL,
+          record_count INTEGER NOT NULL,
+          valid_count INTEGER NOT NULL,
+          invalid_count INTEGER NOT NULL,
+          status TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS exported_decisions (
+          decision_id TEXT PRIMARY KEY,
+          split TEXT NOT NULL,
+          shard_file TEXT NOT NULL,
+          exported_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_exported_split ON exported_decisions(split);
+        CREATE TABLE IF NOT EXISTS export_media (
+          image TEXT PRIMARY KEY,
+          file TEXT NOT NULL,
+          sha256 TEXT NOT NULL,
+          exported_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS export_builder (
+          split TEXT PRIMARY KEY,
+          current_shard TEXT NOT NULL,
+          row_count INTEGER NOT NULL,
+          shard_index INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS export_shards (
+          shard_file TEXT PRIMARY KEY,
+          split TEXT NOT NULL,
+          rows INTEGER NOT NULL,
+          sha256 TEXT NOT NULL,
+          parquet_file TEXT,
+          parquet_sha256 TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_export_shards_split ON export_shards(split);
         """
     )
     conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)", (str(SCHEMA_VERSION),))

@@ -15,6 +15,7 @@ FAMILY_CAPS = {
     "controlled_web_rfi_grid": 20000,
     "public_web_trace": 60000,
     "native_textedit_document_edit": 350000,
+    "cross_app_browser_textedit_handoff": 150000,
 }
 
 
@@ -36,6 +37,7 @@ def plan_next_jobs(conn):
     form_seed = int(state.get("next_form_seed", 50000))
     grid_seed = int(state.get("next_grid_seed", 70000))
     native_seed = int(state.get("next_native_seed", 90000))
+    cross_seed = int(state.get("next_cross_seed", 100000))
 
     planned = []
     deps = []
@@ -43,6 +45,8 @@ def plan_next_jobs(conn):
     form_n = counts.get("controlled_web_change_order_form", 0)
     grid_n = counts.get("controlled_web_rfi_grid", 0)
     public_n = counts.get("public_web_trace", 0)
+    native_n = counts.get("native_textedit_document_edit", 0)
+    cross_n = counts.get("cross_app_browser_textedit_handoff", 0)
 
     # Milestone-paced batches: large enough to amortize verification/export,
     # small enough that failures and audits remain inspectable.
@@ -72,11 +76,18 @@ def plan_next_jobs(conn):
     # Keep native liveness exercised every cycle without letting the single
     # visible desktop actor starve browser collection. Scaling native requires
     # additional application families and longer uninterrupted runtime.
-    if counts.get("native_textedit_document_edit", 0) < FAMILY_CAPS["native_textedit_document_edit"]:
-        key = enqueue(conn, "collect_native_textedit", {"seed": native_seed, "planner_cycle": cycle}, priority=13)
-        planned.append({"job_type": "collect_native_textedit", "job_key": key, "seed": native_seed})
+    if native_n < FAMILY_CAPS["native_textedit_document_edit"]:
+        episodes = 15
+        key = enqueue(conn, "collect_native_textedit", {"episodes": episodes, "start_seed": native_seed, "planner_cycle": cycle}, priority=13)
+        planned.append({"job_type": "collect_native_textedit", "job_key": key, "episodes": episodes, "start_seed": native_seed})
         deps.append(key)
-        native_seed += 31
+        native_seed += episodes * 31 + 1000
+    if cross_n < FAMILY_CAPS["cross_app_browser_textedit_handoff"]:
+        episodes = 4
+        key = enqueue(conn, "collect_cross_handoff", {"episodes": episodes, "start_seed": cross_seed, "planner_cycle": cycle}, priority=14)
+        planned.append({"job_type": "collect_cross_handoff", "job_key": key, "episodes": episodes, "start_seed": cross_seed})
+        deps.append(key)
+        cross_seed += episodes * 37 + 1000
 
     if not deps:
         return {"ok": False, "planned": [], "reason": "all_current_family_caps_reached", "counts": counts}
@@ -103,6 +114,7 @@ def plan_next_jobs(conn):
         "next_form_seed": form_seed,
         "next_grid_seed": grid_seed,
         "next_native_seed": native_seed,
+        "next_cross_seed": cross_seed,
         "updated_at": utc_now(),
         "last_counts": counts,
     }
