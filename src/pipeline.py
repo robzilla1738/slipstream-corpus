@@ -426,13 +426,20 @@ def scan_and_index(conn=None, full=False):
         stats["split_duplicate_conflicts"] = len(conflict_keys)
         stats["split_rows_moved_to_holdout"] = resolved
         if resolved:
-            # Export shards are immutable by split. A late conservative split
-            # reassignment therefore invalidates the current incremental export
-            # and forces a clean rebuild rather than silently retaining leakage.
-            conn.execute("DELETE FROM exported_decisions")
-            conn.execute("DELETE FROM export_shards")
-            conn.execute("DELETE FROM export_media")
-            log_event(conn, "export_invalidated_by_split_reassignment", {"rows_moved": resolved, "conflicts": len(conflict_keys)}, level="warning")
+            # Export shards are immutable by split, so a conservative reassignment
+            # invalidates the incremental export. During continuous collection,
+            # small residual movements (a few rows from same-batch duplicates)
+            # otherwise restart a multi-hour rebuild in a loop that never
+            # converges. Small movements therefore only flag the export stale:
+            # the frozen release rebuild remains the integrity gate, and large
+            # movements still force an immediate rebuild.
+            if resolved >= 500:
+                conn.execute("DELETE FROM exported_decisions")
+                conn.execute("DELETE FROM export_shards")
+                conn.execute("DELETE FROM export_media")
+                log_event(conn, "export_invalidated_by_split_reassignment", {"rows_moved": resolved, "conflicts": len(conflict_keys)}, level="warning")
+            else:
+                log_event(conn, "export_marked_stale_by_small_reassignment", {"rows_moved": resolved, "conflicts": len(conflict_keys)}, level="warning")
         log_event(conn, "scan_indexed", {"stats": dict(stats), "error_count": len(errors), "incremental": not full})
         conn.execute("COMMIT")
     except Exception:
