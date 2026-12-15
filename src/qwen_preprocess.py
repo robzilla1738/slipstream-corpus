@@ -247,11 +247,11 @@ def iter_export_decisions(root, limit=None):
     return ds, records[:limit] if limit else records
 
 
-def run_cpu_preprocessing_check(sample_count=6, batch_size=2):
+def run_cpu_preprocessing_check(sample_count=6, batch_size=2, export_root=None):
     started = time.time()
     pin = pin_metadata()
     tokenizer, processor = load_processors()
-    export_root = PROJECT_ROOT / "data" / "exports" / "current"
+    export_root = Path(export_root) if export_root else PROJECT_ROOT / "data" / "exports" / "current"
     image_loader = None
     input_source = "canonical_episodes"
     if (export_root / "manifest.json").exists() and (export_root / "media_manifest.jsonl").exists():

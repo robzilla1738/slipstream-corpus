@@ -607,7 +607,7 @@ def cmd_build_eval(args):
 
 def cmd_preprocess_check(args):
     from qwen_preprocess import run_cpu_preprocessing_check
-    result = run_cpu_preprocessing_check(sample_count=args.sample_count, batch_size=args.batch_size)
+    result = run_cpu_preprocessing_check(sample_count=args.sample_count, batch_size=args.batch_size, export_root=args.root)
     print_json(result)
     return 0 if result["cpu_preprocessing_verified"] else 1
 
@@ -692,6 +692,7 @@ def build_parser():
     pc = sub.add_parser("preprocess-check")
     pc.add_argument("--sample-count", type=int, default=6)
     pc.add_argument("--batch-size", type=int, default=2)
+    pc.add_argument("--root", default=None)
     pc.set_defaults(fn=cmd_preprocess_check)
     cp = sub.add_parser("checkpoint-train")
     cp.add_argument("--no-archive", action="store_true")
