@@ -150,3 +150,12 @@ the pivot below is now the controlling plan ahead of raw scale.
 Known owed items: eval task-family diversity (6-ish base generators across 8 categories),
 native Mac diversity beyond NativeOps (68 Finder rows), full export rebuild with marks,
 coordinate_space metadata correction in native collectors.
+
+## 2026-12-15 export invalidation loop fix
+
+Scans kept discovering fresh cross-split duplicate clusters from continuous collection
+and invalidating the export mid-rebuild (~24 conflicts/scan). Root cause: split
+assignment was purely hash-per-group, so newly generated duplicates of existing
+content could land in a different split. Fix: split stickiness at index time — a
+record whose frame_hash or goal_hash already exists inherits that split. Legacy
+conflicts resolve through one final holdout move; new conflicts cannot arise.
