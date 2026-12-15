@@ -36,7 +36,26 @@ CROSS_VARIANTS = {
         "kind": "pair",
         "instruction": "Copy the browser reference code and owner as a pair into the TextEdit tracking note, save it, and leave the other lines unchanged. Cross-app pair transfer {seed}.",
     },
+    "browser_textedit_multi_field_transfer": {
+        "family": "cross_app_browser_textedit_multi_field_transfer",
+        "kind": "multi_field",
+        "instruction": "Copy the browser reference code, owner, and review date into the matching TextEdit placeholders, save the note, and leave the other lines unchanged. Cross-app multi-field transfer {seed}.",
+    },
 }
+
+
+MULTI_TEMPLATE_VARIANTS = [
+    ("browser_textedit_safety_briefing_transfer", "cross_app_browser_textedit_safety_briefing_transfer", "safety briefing", [("Owner", "PENDING-OWNER", "owner"), ("Reference code", "PENDING-CODE", "reference"), ("Review date", "PENDING-DATE", "review_date")], "Copy the browser owner, reference code, and review date into the TextEdit safety briefing in the shown order, save it, and leave the other lines unchanged. Cross-app safety briefing {seed}."),
+    ("browser_textedit_equipment_release_transfer", "cross_app_browser_textedit_equipment_release_transfer", "equipment release", [("Reference code", "PENDING-CODE", "reference"), ("Review date", "PENDING-DATE", "review_date"), ("Owner", "PENDING-OWNER", "owner")], "Copy the browser reference code, review date, and owner into the TextEdit equipment release in the shown order, save it, and leave the other lines unchanged. Cross-app equipment release {seed}."),
+    ("browser_textedit_access_review_transfer", "cross_app_browser_textedit_access_review_transfer", "access review", [("Owner", "PENDING-OWNER", "owner"), ("Reference code", "PENDING-CODE", "reference")], "Copy the browser owner and reference code into the TextEdit access review in the shown order, save it, and leave the other lines unchanged. Cross-app access review {seed}."),
+    ("browser_textedit_maintenance_closeout_transfer", "cross_app_browser_textedit_maintenance_closeout_transfer", "maintenance closeout", [("Review date", "PENDING-DATE", "review_date"), ("Reference code", "PENDING-CODE", "reference"), ("Owner", "PENDING-OWNER", "owner")], "Copy the browser review date, reference code, and owner into the TextEdit maintenance closeout in the shown order, save it, and leave the other lines unchanged. Cross-app maintenance closeout {seed}."),
+    ("browser_textedit_inspection_assignment_transfer", "cross_app_browser_textedit_inspection_assignment_transfer", "inspection assignment", [("Owner", "PENDING-OWNER", "owner"), ("Review date", "PENDING-DATE", "review_date"), ("Reference code", "PENDING-CODE", "reference")], "Copy the browser owner, review date, and reference code into the TextEdit inspection assignment in the shown order, save it, and leave the other lines unchanged. Cross-app inspection assignment {seed}."),
+    ("browser_textedit_vendor_reference_transfer", "cross_app_browser_textedit_vendor_reference_transfer", "vendor reference", [("Reference code", "PENDING-CODE", "reference"), ("Owner", "PENDING-OWNER", "owner")], "Copy the browser reference code and owner into the TextEdit vendor reference in the shown order, save it, and leave the other lines unchanged. Cross-app vendor reference {seed}."),
+    ("browser_textedit_compliance_review_transfer", "cross_app_browser_textedit_compliance_review_transfer", "compliance review", [("Review date", "PENDING-DATE", "review_date"), ("Owner", "PENDING-OWNER", "owner"), ("Reference code", "PENDING-CODE", "reference")], "Copy the browser review date, owner, and reference code into the TextEdit compliance review in the shown order, save it, and leave the other lines unchanged. Cross-app compliance review {seed}."),
+    ("browser_textedit_quality_release_transfer", "cross_app_browser_textedit_quality_release_transfer", "quality release", [("Owner", "PENDING-OWNER", "owner"), ("Reference code", "PENDING-CODE", "reference"), ("Review date", "PENDING-DATE", "review_date")], "Copy the browser owner, reference code, and review date into the TextEdit quality release in the shown order, save it, and leave the other lines unchanged. Cross-app quality release {seed}."),
+]
+for key, family, doc_name, multi_fields, instruction in MULTI_TEMPLATE_VARIANTS:
+    CROSS_VARIANTS[key] = {"family": family, "kind": "multi_template", "doc_name": doc_name, "multi_fields": multi_fields, "instruction": instruction}
 
 
 def generate_cross_task(seed, episode_id=None, workflow="browser_textedit_reference_update"):
@@ -47,33 +66,59 @@ def generate_cross_task(seed, episode_id=None, workflow="browser_textedit_refere
     owner = ["A. Rivera", "M. Chen", "S. Patel", "J. Okafor", "L. Brooks"][(seed + 2) % 5]
     distractors = [f"RF-{(seed + 37 * (i + 1)) % 1000:03d}-{chr(65 + (seed + i) % 20)}{(seed + 11 * i) % 89:02d}" for i in range(3)]
     wrong = distractors[0]
+    review_date = f"2026-{1 + seed % 12:02d}-{1 + (seed * 3) % 28:02d}"
     closing = f"Do not alter the closing line {seed}.\n"
     if spec["kind"] == "correction":
         initial = f"Synthetic handoff note {seed}.\nReference code: {wrong}\n" + closing
         find_text = wrong
         replacement = reference
+        replacement_pairs = [(reference, wrong)]
     elif spec["kind"] == "status":
-        initial = f"Synthetic status note {seed}.\nStatus: PENDING-STATUS\n" + closing
-        find_text = "PENDING-STATUS"
-        replacement = f"{reference} verified with {owner}"
+        initial = f"Synthetic status note {seed}.\nStatus reference: PENDING-CODE\nStatus owner: PENDING-OWNER\n" + closing
+        find_text = "PENDING-CODE"
+        replacement = reference
+        replacement_pairs = [(reference, "PENDING-CODE"), (owner, "PENDING-OWNER")]
     elif spec["kind"] == "closeout":
-        initial = f"Synthetic closeout note {seed}.\nCloseout: PENDING-CLOSEOUT\n" + closing
-        find_text = "PENDING-CLOSEOUT"
-        replacement = f"{reference} closed by {owner}"
+        initial = f"Synthetic closeout note {seed}.\nCloseout reference: PENDING-CODE\nCloseout owner: PENDING-OWNER\n" + closing
+        find_text = "PENDING-CODE"
+        replacement = reference
+        replacement_pairs = [(reference, "PENDING-CODE"), (owner, "PENDING-OWNER")]
+    elif spec["kind"] == "multi_template":
+        labels = []
+        replacement_pairs = []
+        source_values = {"reference": reference, "owner": owner, "review_date": review_date}
+        for label, placeholder, source in spec["multi_fields"]:
+            labels.append(f"{label}: {placeholder}")
+            replacement_pairs.append((source_values[source], placeholder))
+        initial = f"Synthetic {spec['doc_name']} note {seed}.\n" + "\n".join(labels) + "\n" + closing
+        find_text = replacement_pairs[0][1]
+        replacement = replacement_pairs[0][0]
+    elif spec["kind"] == "multi_field":
+        initial = f"Synthetic multi-field note {seed}.\nReference code: PENDING-CODE\nOwner: PENDING-OWNER\nReview date: PENDING-DATE\n" + closing
+        replacement_pairs = [(reference, "PENDING-CODE"), (owner, "PENDING-OWNER"), (review_date, "PENDING-DATE")]
+        find_text = replacement_pairs[0][1]
+        replacement = replacement_pairs[0][0]
     elif spec["kind"] == "pair":
-        initial = f"Synthetic tracking note {seed}.\nTracking pair: PENDING-PAIR\n" + closing
-        find_text = "PENDING-PAIR"
-        replacement = f"{reference} / {owner}"
+        initial = f"Synthetic tracking note {seed}.\nTracking reference: PENDING-CODE\nTracking owner: PENDING-OWNER\n" + closing
+        find_text = "PENDING-CODE"
+        replacement = reference
+        replacement_pairs = [(reference, "PENDING-CODE"), (owner, "PENDING-OWNER")]
     else:
         initial = f"Synthetic handoff note {seed}.\nReference code: PENDING-CODE\n" + closing
         find_text = "PENDING-CODE"
         replacement = reference
-    expected = initial.replace(find_text, replacement)
+        replacement_pairs = [(reference, "PENDING-CODE")]
+    edits = []
+    current = initial
+    for replacement_value, placeholder in replacement_pairs:
+        current = current.replace(placeholder, replacement_value)
+        edits.append({"find_text": placeholder, "replacement_text": replacement_value, "expected_after": current})
+    expected = current
     instruction = spec["instruction"].format(seed=seed)
     return {
         "schema_version": "task.cross_app_handoff.v2", "episode_id": episode_id, "seed": seed, "workflow": workflow, "family": spec["family"], "primary_origin": "cross_app",
-        "instruction": instruction, "reference_code": reference, "owner": owner, "distractors": distractors, "initial_content": initial, "expected_content": expected,
-        "find_text": find_text, "replacement_text": replacement,
+        "instruction": instruction, "reference_code": reference, "owner": owner, "review_date": review_date, "distractors": distractors, "initial_content": initial, "expected_content": expected,
+        "find_text": find_text, "replacement_text": replacement, "edits": edits,
         "leakage_group": f"{spec['family']}-seedgroup-{seed % 17}", "split_group": f"{spec['family']}-seed-{seed % 17}",
     }
 
@@ -148,15 +193,18 @@ def collect_cross_episode(seed=100000, episode_id=None, workflow="browser_texted
         page = context.new_page()
         page.goto(f"http://127.0.0.1:{port}/cross?episode={episode_id}", wait_until="networkidle")
         time.sleep(0.25)
-        planned = [
-            {"op": "focus_window", "app": "TextEdit"},
-            {"op": "shortcut", "keys": ["cmd", "f"]},
-            {"op": "type", "text": task["find_text"], "context": "find_field"},
-            {"op": "batch", "actions": [{"op": "press_key", "key": "enter"}, {"op": "press_key", "key": "escape"}]},
-            {"op": "type", "text": task["replacement_text"], "context": "document_selection"},
+        planned = [{"op": "focus_window", "app": "TextEdit"}]
+        for edit_index, edit in enumerate(task["edits"]):
+            planned.extend([
+                {"op": "shortcut", "keys": ["cmd", "f"], "edit_index": edit_index},
+                {"op": "type", "text": edit["find_text"], "context": "find_field", "edit_index": edit_index},
+                {"op": "batch", "actions": [{"op": "press_key", "key": "enter"}, {"op": "press_key", "key": "escape"}], "edit_index": edit_index},
+                {"op": "type", "text": edit["replacement_text"], "context": "document_selection", "edit_index": edit_index},
+            ])
+        planned.extend([
             {"op": "shortcut", "keys": ["cmd", "s"]},
             {"op": "report_result", "result": "saved"},
-        ]
+        ])
         recent = []
         for step, action in enumerate(planned, 1):
             obs = capture_screen(episode_dir, episode_id, step)
@@ -173,19 +221,22 @@ def collect_cross_episode(seed=100000, episode_id=None, workflow="browser_texted
                 expected = {"find_open": True}; observed = {"find_open": ax["find_open"], "ax": ax}
             elif action["op"] == "type" and action.get("context") == "find_field":
                 require_osascript('tell application "System Events" to keystroke ' + json.dumps(action["text"]), timeout=8)
-                until_true(lambda: textedit_ax_state().get("find_value") == action["text"], timeout=1.0)
-                ax = textedit_ax_state(); step_ok = ax["find_value"] == action["text"]
-                expected = {"find_value": ax["find_value"], "ax": ax}
+                edit = task["edits"][action.get("edit_index", 0)]
+                until_true(lambda: textedit_ax_state().get("find_value") == edit["find_text"], timeout=1.0)
+                ax = textedit_ax_state(); step_ok = ax["find_value"] == edit["find_text"]
+                expected = {"find_value": edit["find_text"]}; observed = {"find_value": ax["find_value"], "ax": ax}
             elif action["op"] == "batch":
                 require_osascript('tell application "System Events" to key code 36\ndelay 0.3\ntell application "System Events" to key code 53', timeout=8)
-                until_true(lambda: textedit_ax_state().get("selected_text") == task["find_text"], timeout=1.0)
-                ax = textedit_ax_state(); step_ok = ax["selected_text"] == task["find_text"]
-                expected = {"selected_text": task["find_text"]}; observed = {"selected_text": ax["selected_text"], "ax": ax}
+                edit = task["edits"][action.get("edit_index", 0)]
+                until_true(lambda: textedit_ax_state().get("selected_text") == edit["find_text"], timeout=1.0)
+                ax = textedit_ax_state(); step_ok = ax["selected_text"] == edit["find_text"]
+                expected = {"selected_text": edit["find_text"]}; observed = {"selected_text": ax["selected_text"], "ax": ax}
             elif action["op"] == "type" and action.get("context") == "document_selection":
                 require_osascript('tell application "System Events" to keystroke ' + json.dumps(action["text"]), timeout=8)
-                until_true(lambda: document_text() == task["expected_content"], timeout=1.0)
-                text = document_text(); step_ok = text == task["expected_content"]
-                expected = {"document_text": task["expected_content"]}; observed = {"document_text": text}
+                edit = task["edits"][action.get("edit_index", 0)]
+                until_true(lambda: document_text() == edit["expected_after"], timeout=1.0)
+                text = document_text(); step_ok = text == edit["expected_after"]
+                expected = {"document_text": edit["expected_after"]}; observed = {"document_text": text}
             elif action["op"] == "shortcut" and action["keys"] == ["cmd", "s"]:
                 require_osascript('tell application "System Events" to keystroke "s" using command down', timeout=5)
                 step_ok = until_true(lambda: target.read_text() == task["expected_content"], timeout=1.2)

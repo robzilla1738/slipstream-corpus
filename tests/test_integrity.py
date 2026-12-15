@@ -320,6 +320,7 @@ class CrossVariantTests(unittest.TestCase):
             families.add(task["family"])
             self.assertIn(task["find_text"], task["initial_content"])
             self.assertNotIn(task["find_text"], task["expected_content"])
-            self.assertIn(task["reference_code"], task["replacement_text"])
+            self.assertIn(task["reference_code"], task["expected_content"])
+            self.assertTrue(task["replacement_text"])
             self.assertTrue(task["instruction"])
         self.assertEqual(len(families), len(CROSS_VARIANTS))
