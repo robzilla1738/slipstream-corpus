@@ -373,6 +373,18 @@ def cmd_supervise(args):
                 log_event(conn, "worker_reaped", {"returncode": rc}, key)
                 del running[key]
 
+            for active in conn.execute("SELECT job_key,worker FROM jobs WHERE status IN ('leased','running') AND worker LIKE '%|pid:%'").fetchall():
+                if active["job_key"] in running:
+                    continue
+                try:
+                    pid = int(str(active["worker"]).rsplit("|pid:", 1)[1])
+                    os.kill(pid, 0)
+                except (ValueError, ProcessLookupError):
+                    fail_job(conn, active["job_key"], "worker process is no longer running", retry=True)
+                    log_event(conn, "worker_missing_requeued", {"worker": active["worker"]}, active["job_key"])
+                except PermissionError:
+                    pass
+
             if args.once and not running:
                 row = lease_next(conn, lease_seconds=max(1800, args.interval * 20))
                 if row:
@@ -409,6 +421,7 @@ def cmd_supervise(args):
                     break
                 try:
                     proc = spawn_leased_job(leased)
+                    conn.execute("UPDATE jobs SET worker=? WHERE job_key=?", (f"{leased['worker']}|pid:{proc.pid}", leased["job_key"]))
                     running[leased["job_key"]] = {"process": proc, "resource": resource, "started_at": time.time()}
                     processed += 1
                 except Exception as exc:
