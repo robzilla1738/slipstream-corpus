@@ -381,6 +381,13 @@ def cmd_supervise(args):
                         continue
                     resource = job_resource_class(candidate["job_type"], json.loads(candidate["config_json"] or "{}"))
                     used = sum(1 for item in running.values() if item["resource"] == resource)
+                    for active in conn.execute("SELECT job_type,config_json FROM jobs WHERE status IN ('leased','running')").fetchall():
+                        try:
+                            active_config = json.loads(active["config_json"] or "{}")
+                        except Exception:
+                            active_config = {}
+                        if job_resource_class(active["job_type"], active_config) == resource:
+                            used += 1
                     if used < resource_limits.get(resource, 1):
                         chosen = (candidate, resource)
                         break

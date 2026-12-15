@@ -256,3 +256,11 @@ class CoverageIndexingTests(unittest.TestCase):
         native = {"target": {"op": "click"}, "input": {"recent": []}, "task": {"family": "native_submittal_review"}}
         self.assertEqual(decision_coverage(base)["template_key"], "submittal_review")
         self.assertEqual(decision_coverage(native)["template_key"], "submittal_review")
+
+
+class SchedulerResourceTests(unittest.TestCase):
+    def test_headless_web_and_native_collectors_use_separate_lanes(self):
+        from slipstream import job_resource_class
+        self.assertEqual(job_resource_class("collect_web_ops", {"headless": True}), "browser_headless")
+        self.assertEqual(job_resource_class("collect_web_ops", {"headless": False}), "screen")
+        self.assertEqual(job_resource_class("collect_native_ops", {}), "screen")

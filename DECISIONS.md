@@ -72,3 +72,7 @@ Twenty additional curated controlled-web operations families are admitted: submi
 ## 2026-12-15 — Native operations expansion and honest cross-modal coverage keys
 
 The dynamic native fixture now covers twenty additional curated business workflows (28 native operations families total) spanning document control, RFI/submittals, change estimating, delivery/receiving, safety, punch, commissioning, warranty, training, procurement, payment, workforce, equipment, contract closeout and incident investigation. Controlled-web and native counterparts intentionally share semantic `template_key` values where they are the same underlying workflow in a different modality, so cross-modal variants do not inflate the effective independent workflow count. Modality remains separately indexed.
+
+## 2026-12-15 — Supervisor scheduling reload and orphan-safe lanes
+
+The supervisor was restarted once under the updated scheduling policy after confirming the prior coordinator process was dead and clearing only that stale coordinator row. New scheduling accounts for database-active leased/running workers when calculating lane occupancy, so an orphaned worker that continues after a supervisor restart cannot cause a second visible-screen actor to start in the same lane. This is a single-coordinator design: leasing, dependencies and reconciliation remain centralized in SQLite.
