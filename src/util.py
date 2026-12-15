@@ -171,6 +171,63 @@ def png_stats(path: Path) -> dict:
     return result
 
 
+def image_stats(path: Path) -> dict:
+    data = path.read_bytes()
+    try:
+        from PIL import Image, ImageStat
+        with Image.open(path) as img:
+            img.verify()
+        with Image.open(path) as img:
+            width, height = img.size
+            fmt = img.format
+            gray = img.convert("L")
+            stat = ImageStat.Stat(gray.resize((min(256, gray.width), min(256, gray.height))))
+            return {
+                "valid": True,
+                "width": width,
+                "height": height,
+                "bytes": len(data),
+                "format": fmt,
+                "mean": round(stat.mean[0], 3),
+                "variance": round(stat.var[0], 3),
+                "blank": stat.var[0] < 0.5,
+            }
+    except Exception as exc:
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return png_stats(path)
+        return {"valid": False, "reason": str(exc), "bytes": len(data)}
+
+
+def compress_image_bytes(data: bytes, max_width: int = 768, quality: int = 50) -> dict:
+    """Normalize a screenshot for durable corpus storage as WebP.
+
+    Coordinates in downstream observations must be expressed in the returned
+    output pixel dimensions, not the original capture dimensions.
+    """
+    import io
+    from PIL import Image
+    with Image.open(io.BytesIO(data)) as img:
+        rgb = img.convert("RGB")
+        src_width, src_height = rgb.size
+        if src_width > max_width:
+            out_width = max_width
+            out_height = max(1, round(src_height * out_width / src_width))
+            rgb = rgb.resize((out_width, out_height), Image.Resampling.LANCZOS)
+        else:
+            out_width, out_height = src_width, src_height
+        buf = io.BytesIO()
+        rgb.save(buf, "WEBP", quality=quality, method=4)
+        return {
+            "data": buf.getvalue(),
+            "width": out_width,
+            "height": out_height,
+            "source_width": src_width,
+            "source_height": src_height,
+            "scale": out_width / src_width,
+            "format": "WEBP",
+        }
+
+
 def copytree_reset(src: Path, dst: Path) -> None:
     if dst.exists():
         shutil.rmtree(dst)

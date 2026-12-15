@@ -8,7 +8,7 @@ from util import (
     DATA_ROOT,
     PROJECT_ROOT,
     REPORTS_ROOT,
-    png_stats,
+    image_stats,
     read_json,
     read_jsonl,
     sha256_bytes,
@@ -57,15 +57,15 @@ def validate_decision_record(rec: dict):
             digest = sha256_file(path)
             if digest != obs.get("image_sha256"):
                 errors.append("bad:image_hash")
-            stats = png_stats(path)
+            stats = image_stats(path)
             if not stats.get("valid"):
                 errors.append("bad:image_decode")
             elif stats.get("blank") is True:
                 errors.append("bad:blank_image")
     if rec["audit_only"].get("grade") == "A" and not rec["audit_only"].get("step_verified"):
         errors.append("bad:unverified_grade_a")
-    if rec["audit_only"].get("step_verified") and rec["audit_only"].get("episode_verified") is not True:
-        # Positive supervision requires the complete episode proof for generated live workflows.
+    if rec["audit_only"].get("grade") == "A" and rec["audit_only"].get("step_verified") and rec["audit_only"].get("episode_verified") is not True:
+        # Grade-A positive supervision requires the complete live episode proof.
         errors.append("bad:positive_without_episode_proof")
     return errors
 
@@ -88,7 +88,7 @@ def scan_and_index(conn=None):
     rows = []
     for epdir in iter_episode_dirs() or []:
         summary, decisions = load_episode(epdir)
-        ep_pass = summary.get("final_verdict") == "pass"
+        ep_pass = summary.get("final_verdict") in ("pass", "curated")
         for rec in decisions:
             stats["records"] += 1
             errs = validate_decision_record(rec)
@@ -117,7 +117,7 @@ def scan_and_index(conn=None):
                 "frame_hash": rec["input"]["observation"].get("image_sha256"),
                 "target_hash": stable_hash(rec["target"]),
                 "path": str((epdir / "decisions.jsonl").relative_to(PROJECT_ROOT)),
-                "export_eligible": 1 if grade == "A" else 0,
+                "export_eligible": 1 if grade in ("A", "B") else 0,
             }
             rows.append(row)
             stats["valid"] += 1

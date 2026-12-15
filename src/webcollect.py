@@ -11,8 +11,9 @@ from util import (
     PROJECT_ROOT,
     append_jsonl,
     content_address_blob,
+    compress_image_bytes,
     monotonic_ms,
-    png_stats,
+    image_stats,
     random_ref,
     sha256_bytes,
     stable_hash,
@@ -124,17 +125,23 @@ def enumerate_controls(page, rng):
 
 
 def capture_observation(page, episode_dir, episode_id, step, rng, viewport):
-    png = page.screenshot(type="png", full_page=False)
-    blob = content_address_blob(png, ".png")
+    shot = page.screenshot(type="jpeg", quality=88, full_page=False)
+    compressed = compress_image_bytes(shot, max_width=768, quality=50)
+    blob = content_address_blob(compressed["data"], ".webp")
     frame_id = f"{episode_id}-f{step:02d}-{blob['sha256'][:10]}"
     frame_path = PROJECT_ROOT / blob["path"]
-    stats = png_stats(frame_path)
+    stats = image_stats(frame_path)
     controls, mapping = enumerate_controls(page, rng)
+    scale = compressed["scale"]
+    if scale != 1:
+        controls = [dict(c, box=[round(float(x) * scale, 2) for x in c["box"]]) for c in controls]
     obs = {
         "frame_id": frame_id,
         "image": blob["path"],
         "image_sha256": blob["sha256"],
-        "size_px": [viewport["width"], viewport["height"]],
+        "size_px": [compressed["width"], compressed["height"]],
+        "source_size_px": [compressed["source_width"], compressed["source_height"]],
+        "storage_format": compressed["format"],
         "pixel_density": viewport.get("device_scale_factor", 1),
         "coordinate_space": {"origin": "top-left", "units": "image_pixels", "box_format": "[left,top,right,bottom)"},
         "controls": controls,
@@ -357,13 +364,24 @@ def collect_web_episode(seed: int, headless=True, actor="scripted_expert", episo
     return {"episode_id": episode_id, "ok": final_ok, "decisions": len(decisions) if final_ok else 0, "error": error, "path": str(episode_dir.relative_to(PROJECT_ROOT))}
 
 
-def collect_web_batch(episodes=25, start_seed=1000, headless=True):
-    results = []
-    for i in range(episodes):
-        results.append(collect_web_episode(start_seed + i * 17, headless=headless))
+def _collect_seed_worker(args):
+    seed, headless = args
+    return collect_web_episode(seed, headless=headless)
+
+
+def collect_web_batch(episodes=25, start_seed=1000, headless=True, workers=1):
+    seeds = [start_seed + i * 17 for i in range(episodes)]
+    if workers and workers > 1 and episodes > 1:
+        import multiprocessing as mp
+        ctx = mp.get_context("spawn")
+        with ctx.Pool(processes=min(workers, episodes)) as pool:
+            results = pool.map(_collect_seed_worker, [(s, headless) for s in seeds])
+    else:
+        results = [collect_web_episode(s, headless=headless) for s in seeds]
     return {
         "episodes": len(results),
         "ok_episodes": sum(1 for r in results if r["ok"]),
         "accepted_decisions": sum(r["decisions"] for r in results),
+        "workers": workers,
         "results": results,
     }

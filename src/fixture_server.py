@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 from util import PROJECT_ROOT, write_bytes_atomic, utc_now
+from form_fixture import render_form_page
 
 TRADES = ["Electrical", "Plumbing", "HVAC", "Framing", "Concrete"]
 STATUSES = ["Overdue", "Pending", "Approved", "Draft"]
@@ -69,6 +70,18 @@ class FixtureState:
     def register_task(self, task: dict):
         self.tasks[task["episode_id"]] = task
 
+    def write_change_order(self, payload: dict):
+        episode = payload["episode"]
+        if episode not in self.tasks:
+            return {"ok": False, "error": "unknown_episode"}
+        path = self.export_dir / f"{episode}-change-order.json"
+        body = json.dumps(payload, sort_keys=True, indent=2).encode("utf-8")
+        write_bytes_atomic(path, body)
+        rec = {"ts": utc_now(), "episode": episode, "path": str(path), "request": payload, "kind": "change_order"}
+        with self.lock, open(self.journal_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, sort_keys=True) + "\n")
+        return {"ok": True, "change_order_id": f"CO-{payload.get('seed', 0):06d}", "path": str(path)}
+
     def write_export(self, payload: dict):
         episode = payload["episode"]
         task = self.tasks.get(episode)
@@ -116,17 +129,25 @@ def make_handler(state: FixtureState):
                     return
                 self._send(render_page(task))
                 return
+            if parsed.path == "/form":
+                episode = qs.get("episode", [""])[0]
+                task = state.tasks.get(episode)
+                if not task:
+                    self._send(b"unknown episode", status=404, ctype="text/plain")
+                    return
+                self._send(render_form_page(task))
+                return
             self._send(b"not found", status=404, ctype="text/plain")
 
         def do_POST(self):
             parsed = urlparse(self.path)
-            if parsed.path != "/api/export":
+            if parsed.path not in ("/api/export", "/api/change-order"):
                 self._send(b"not found", status=404, ctype="text/plain")
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 payload = json.loads(self.rfile.read(length).decode("utf-8"))
-                result = state.write_export(payload)
+                result = state.write_export(payload) if parsed.path == "/api/export" else state.write_change_order(payload)
                 self._send(json.dumps(result).encode("utf-8"), status=200 if result.get("ok") else 400, ctype="application/json")
             except Exception as exc:
                 self._send(json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"), status=500, ctype="application/json")

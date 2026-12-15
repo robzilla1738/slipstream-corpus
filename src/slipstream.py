@@ -106,7 +106,7 @@ def execute_job(conn, row):
     key = row["job_key"]
     if job_type == "collect_web":
         from webcollect import collect_web_batch
-        result = collect_web_batch(episodes=int(config.get("episodes", 25)), start_seed=int(config.get("start_seed", 1000)), headless=bool(config.get("headless", True)))
+        result = collect_web_batch(episodes=int(config.get("episodes", 25)), start_seed=int(config.get("start_seed", 1000)), headless=bool(config.get("headless", True)), workers=int(config.get("workers", 1)))
         if result["accepted_decisions"] <= 0:
             raise RuntimeError(f"collection produced no accepted decisions: {result}")
         return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
@@ -140,12 +140,29 @@ def execute_job(conn, row):
         reread = read_json(marker, {})
         ok = reread == clean
         return {"ok": ok, "clean": clean, "resumed": reread}, {"ok": int(ok)}, {}
+    if job_type == "collect_web_form":
+        from formcollect import collect_form_batch
+        result = collect_form_batch(episodes=int(config.get("episodes", 20)), start_seed=int(config.get("start_seed", 20000)), headless=bool(config.get("headless", True)), workers=int(config.get("workers", 1)))
+        if result["accepted_decisions"] <= 0:
+            raise RuntimeError(f"form collection produced no accepted decisions: {result}")
+        return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
     if job_type == "collect_native_textedit":
         from native_textedit import collect_textedit_episode
         result = collect_textedit_episode(seed=int(config.get("seed", 7000)), episode_id=config.get("episode_id"))
         if not result.get("ok"):
             raise RuntimeError(f"native collection failed: {result}")
         return result, {"accepted_decisions": result.get("decisions", 0)}, {}
+    if job_type == "ingest_webchain":
+        from import_webchain import import_webchain_shard
+        result = import_webchain_shard(
+            part=config.get("part", "part_00"),
+            shard=config.get("shard", "webchain_seed_demo_sft-00000.parquet"),
+            max_windows=int(config.get("max_windows", 20)),
+            max_decisions=int(config.get("max_decisions", 100)),
+        )
+        if not result.get("ok"):
+            raise RuntimeError(f"webchain import produced no decisions: {result.get('funnel')}")
+        return result, {"accepted_decisions": result["decisions_written"], "episodes": len(result["episodes"])}, {"funnel": result["funnel"]}
     raise RuntimeError(f"unknown job type {job_type}")
 
 
@@ -242,7 +259,10 @@ def cmd_resume(args):
 def cmd_collect(args):
     if args.family == "web":
         from webcollect import collect_web_batch
-        result = collect_web_batch(episodes=args.episodes, start_seed=args.start_seed, headless=not args.headed)
+        result = collect_web_batch(episodes=args.episodes, start_seed=args.start_seed, headless=not args.headed, workers=args.workers)
+    elif args.family == "web-form":
+        from formcollect import collect_form_batch
+        result = collect_form_batch(episodes=args.episodes, start_seed=args.start_seed, headless=not args.headed, workers=args.workers)
     elif args.family == "native-textedit":
         from native_textedit import collect_textedit_episode
         result = collect_textedit_episode(seed=args.start_seed)
@@ -313,10 +333,14 @@ def cmd_smoke(args):
 
 
 def cmd_ingest(args):
-    # Source discovery is represented explicitly; no public rows are admitted until licensing and alignment adapters pass.
+    if args.source == "webchain":
+        from import_webchain import import_webchain_shard
+        result = import_webchain_shard(part=args.part, shard=args.shard, max_windows=args.max_windows, max_decisions=args.max_decisions)
+        print_json({"ok": result["ok"], "decisions_written": result["decisions_written"], "episodes": len(result["episodes"]), "funnel": result["funnel"]})
+        return 0 if result["ok"] else 1
     registry_path = PROJECT_ROOT / "config" / "source_registry.json"
     registry = read_json(registry_path, {"sources": []})
-    result = {"ok": True, "admitted": 0, "registry": str(registry_path.relative_to(PROJECT_ROOT)), "sources": len(registry.get("sources", [])), "note": "public import adapters are pending license/provenance adapters"}
+    result = {"ok": True, "admitted": 0, "registry": str(registry_path.relative_to(PROJECT_ROOT)), "sources": len(registry.get("sources", [])), "note": "no adapter requested"}
     print_json(result)
     return 0
 
@@ -332,12 +356,19 @@ def build_parser():
     r.add_argument("--start-seed", type=int, default=1000)
     r.set_defaults(fn=cmd_resume)
     c = sub.add_parser("collect")
-    c.add_argument("family", choices=["web", "native-textedit"])
+    c.add_argument("family", choices=["web", "web-form", "native-textedit"])
     c.add_argument("--episodes", type=int, default=1)
     c.add_argument("--start-seed", type=int, default=1000)
     c.add_argument("--headed", action="store_true")
+    c.add_argument("--workers", type=int, default=1)
     c.set_defaults(fn=cmd_collect)
-    sub.add_parser("ingest").set_defaults(fn=cmd_ingest)
+    ing = sub.add_parser("ingest")
+    ing.add_argument("source", nargs="?", choices=["webchain"], default=None)
+    ing.add_argument("--part", default="part_00")
+    ing.add_argument("--shard", default="webchain_seed_demo_sft-00000.parquet")
+    ing.add_argument("--max-windows", type=int, default=20)
+    ing.add_argument("--max-decisions", type=int, default=100)
+    ing.set_defaults(fn=cmd_ingest)
     sub.add_parser("verify").set_defaults(fn=cmd_verify)
     sub.add_parser("split").set_defaults(fn=cmd_split)
     e = sub.add_parser("export")

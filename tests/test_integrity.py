@@ -8,6 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from pipeline import validate_decision_record, split_for_group
 from webcollect import generate_register_task, verify_step
+from formcollect import generate_form_task, form_verify
+from import_webchain import action_target
 
 
 class IntegrityTests(unittest.TestCase):
@@ -45,6 +47,42 @@ class IntegrityTests(unittest.TestCase):
 
     def test_split_grouping_is_deterministic(self):
         self.assertEqual(split_for_group("group-a"), split_for_group("group-a"))
+
+    def test_form_checker_rejects_wrong_typed_amount(self):
+        task = generate_form_task(20000)
+        action = {"op": "type", "control": "co-amount", "state_key": "amount", "text": task["amount"]}
+        check = form_verify(task, action, {"amount": str(int(task["amount"]) + 1)}, None)
+        self.assertFalse(check["step_verified"])
+
+    def test_form_checker_rejects_unmatched_final_submission(self):
+        task = generate_form_task(20000)
+        action = {"op": "report_result"}
+        submission = {"trade": task["trade"], "amount": task["amount"], "priority": task["priority"], "date": task["date"], "code": task["code"], "description": "wrong"}
+        check = form_verify(task, action, {}, submission)
+        self.assertFalse(check["step_verified"])
+
+    def test_webchain_coordinates_scale_with_normalized_storage(self):
+        action = {"action_type": "click", "bbox_normalized": "[0.5,0.5,1.0,1.0]", "input_text": "", "value": ""}
+        target, err = action_target(action, 768, 432)
+        self.assertIsNone(err)
+        self.assertEqual(target["box"], [384.0, 216.0, 768.0, 432.0])
+        self.assertEqual(target["point"], [576.0, 324.0])
+
+    def test_webchain_sensitive_input_rejected(self):
+        action = {"action_type": "type", "bbox_normalized": "[0,0,0.2,0.2]", "input_text": "user@example.com", "value": ""}
+        target, err = action_target(action, 768, 432)
+        self.assertIsNone(target)
+        self.assertTrue(err.startswith("sensitive_input:"))
+
+    def test_grade_b_curated_record_need_not_have_episode_proof(self):
+        rec = {
+            "schema_version": "slipstream.decision.v1", "decision_id": "curated", "episode_id": "curated", "step": 1,
+            "input": {"goal": "x", "recent": [], "observation": {"image": "data/blobs/not-present.png", "image_sha256": "0" * 64}},
+            "target": {"op": "click", "point": [1, 2]}, "provenance": {}, "task": {},
+            "audit_only": {"grade": "B", "step_verified": True, "episode_verified": None}, "dedup": {"key": "y" * 32},
+        }
+        errors = validate_decision_record(rec)
+        self.assertNotIn("bad:positive_without_episode_proof", errors)
 
 
 if __name__ == "__main__":

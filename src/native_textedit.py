@@ -10,7 +10,7 @@ from util import (
     PROJECT_ROOT,
     content_address_blob,
     monotonic_ms,
-    png_stats,
+    image_stats,
     sha256_bytes,
     stable_hash,
     utc_now,
@@ -36,10 +36,20 @@ def capture_screen(episode_dir, episode_id, step):
     subprocess.run(["/usr/sbin/screencapture", "-x", str(out)], check=True, timeout=10)
     data = out.read_bytes()
     out.unlink()
-    blob = content_address_blob(data, ".png")
+    try:
+        from PIL import Image
+        import io
+        img = Image.open(io.BytesIO(data)).convert("RGB")
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=84, optimize=True)
+        data = buf.getvalue()
+        ext = ".jpg"
+    except Exception:
+        ext = ".png"
+    blob = content_address_blob(data, ext)
     frame_id = f"{episode_id}-native-f{step:02d}-{blob['sha256'][:10]}"
     path = PROJECT_ROOT / blob["path"]
-    stats = png_stats(path)
+    stats = image_stats(path)
     return {
         "frame_id": frame_id,
         "image": blob["path"],

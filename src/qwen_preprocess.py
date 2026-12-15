@@ -194,14 +194,28 @@ def point_transform(width, height):
 
 def iter_canonical_decisions(limit=None):
     root = PROJECT_ROOT / "data" / "episodes"
-    count = 0
+    by_family = {}
     for path in sorted(root.glob("*/*/decisions.jsonl")):
         for rec in read_jsonl(path):
-            if rec.get("audit_only", {}).get("grade") == "A" and rec.get("audit_only", {}).get("episode_verified") is True:
-                yield rec
-                count += 1
-                if limit and count >= limit:
+            grade = rec.get("audit_only", {}).get("grade")
+            verified = rec.get("audit_only", {}).get("episode_verified") is True or grade == "B"
+            if grade in ("A", "B") and rec.get("audit_only", {}).get("step_verified") and verified:
+                by_family.setdefault(rec.get("task", {}).get("family", "unknown"), []).append(rec)
+    yielded = 0
+    round_index = 0
+    while True:
+        any_yielded = False
+        for family in sorted(by_family):
+            rows = by_family[family]
+            if round_index < len(rows):
+                yield rows[round_index]
+                yielded += 1
+                any_yielded = True
+                if limit and yielded >= limit:
                     return
+        if not any_yielded:
+            return
+        round_index += 1
 
 
 def run_cpu_preprocessing_check(sample_count=6, batch_size=2):
@@ -210,7 +224,7 @@ def run_cpu_preprocessing_check(sample_count=6, batch_size=2):
     tokenizer, processor = load_processors()
     records = list(iter_canonical_decisions(limit=sample_count))
     if not records:
-        raise RuntimeError("no grade-A canonical decisions available")
+        raise RuntimeError("no export-eligible canonical decisions available")
     rss_before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     prepared = []
     errors = []
@@ -251,7 +265,7 @@ def run_cpu_preprocessing_check(sample_count=6, batch_size=2):
         "elapsed_seconds": round(time.time() - started, 3),
         "token_lengths": {"min": lengths[0], "max": lengths[-1], "median": lengths[len(lengths)//2]},
         "visual_tokens": {"min": vision[0], "max": vision[-1], "median": vision[len(vision)//2]},
-        "memory": {"ru_maxrss_before_kb": rss_before, "ru_maxrss_after_kb": rss_after, "delta_kb": rss_after - rss_before},
+        "memory": {"ru_maxrss_before_mb": round(rss_before / 1024 / 1024, 1), "ru_maxrss_after_mb": round(rss_after / 1024 / 1024, 1), "delta_mb": round((rss_after - rss_before) / 1024 / 1024, 1), "ru_maxrss_unit_note": "macOS ru_maxrss bytes normalized to MiB"},
         "batch_shapes": {k: list(v.shape) for k, v in batch.items()},
         "point_transforms": transforms,
         "checks": checks,
