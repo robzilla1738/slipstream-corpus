@@ -245,6 +245,10 @@ def ax_click(expr):
     require_osascript('tell application "System Events" to tell process "NativeOps" to click ' + expr, timeout=5)
 
 
+def ax_focus(expr):
+    require_osascript('tell application "System Events" to tell process "NativeOps" to set focused of ' + expr + ' to true', timeout=5)
+
+
 def ax_type(text):
     require_osascript('tell application "System Events" to keystroke ' + json.dumps(text), timeout=8)
 
@@ -454,7 +458,7 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
                 raise RuntimeError(f"missing control {action['control']}")
             dispatch_start = monotonic_ms()
             if action["op"] == "press_key" and action.get("key") == "tab":
-                post_hardware_key(48)
+                ax_focus(control_map[action["control"]]["ax"])
             elif action.get("control"):
                 if action["op"] == "type":
                     script = 'tell application "System Events"\ntell process "NativeOps"\nset focused of ' + control_map[action["control"]]["ax"] + ' to true\nend tell\nkeystroke ' + json.dumps(action["text"]) + '\nend tell'

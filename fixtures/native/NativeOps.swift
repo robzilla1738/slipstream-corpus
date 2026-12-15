@@ -122,6 +122,9 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         if let first = spec.fields.first(where: { $0.type == "text" }) {
             focusedKey = first.key
         }
+        Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
+            self.refreshFocusedState()
+        }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         if let input = firstTextInput {
@@ -130,6 +133,27 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                 self.window.makeFirstResponder(input)
                 self.writeState()
             }
+        }
+    }
+
+    func currentFocusedKey() -> String {
+        if let editor = window.firstResponder as? NSTextView,
+           let field = editor.delegate as? NSTextField,
+           let id = field.identifier?.rawValue {
+            return id
+        }
+        if let field = window.firstResponder as? NSTextField,
+           let id = field.identifier?.rawValue {
+            return id
+        }
+        return focusedKey
+    }
+
+    @objc func refreshFocusedState() {
+        let current = currentFocusedKey()
+        if current != focusedKey {
+            focusedKey = current
+            writeState()
         }
     }
 
@@ -231,7 +255,7 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     }
 
     func writeState() {
-        let obj: [String: Any] = ["episode": spec.episode, "values": values, "focused": focusedKey, "confirm_open": confirmWindow?.isVisible ?? false]
+        let obj: [String: Any] = ["episode": spec.episode, "values": values, "focused": currentFocusedKey(), "confirm_open": confirmWindow?.isVisible ?? false]
         writeJSON(obj, to: stateUrl)
     }
 
