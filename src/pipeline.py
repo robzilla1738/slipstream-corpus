@@ -662,7 +662,7 @@ def quality_distribution_report(conn=None):
 
 def throughput_report(conn, total_decisions):
     import datetime
-    rows = conn.execute("SELECT job_type,created_at,completed_at,counts_json FROM jobs WHERE status='complete' AND job_type IN ('collect_web','collect_web_form','collect_web_grid','collect_native_textedit','ingest_webchain') ORDER BY completed_at").fetchall()
+    rows = conn.execute("SELECT job_type,created_at,completed_at,counts_json FROM jobs WHERE status='complete' AND (job_type LIKE 'collect_%' OR job_type LIKE 'ingest_%') ORDER BY completed_at").fetchall()
     by_type = defaultdict(lambda: {"decisions": 0, "seconds": 0.0, "jobs": 0})
     def parse(ts):
         return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
@@ -914,11 +914,15 @@ def audit_corpus():
     counts = decision_index_counts(conn)
     grade_a = conn.execute("SELECT COUNT(*) n FROM decisions_index WHERE grade='A' AND export_eligible=1").fetchone()["n"]
     train = conn.execute("SELECT COUNT(*) n FROM decisions_index WHERE split='train' AND export_eligible=1").fetchone()["n"]
+    train_grade_a = conn.execute("SELECT COUNT(*) n FROM decisions_index WHERE split='train' AND grade='A' AND export_eligible=1").fetchone()["n"]
+    train_origin_rows = conn.execute("SELECT primary_origin,COUNT(*) n FROM decisions_index WHERE split='train' AND export_eligible=1 GROUP BY primary_origin").fetchall()
+    train_origins = {(r["primary_origin"] or "unknown"): r["n"] for r in train_origin_rows}
     total = counts["decisions"] or 1
     coverage = {
         "families": counts["families"],
         "origins": {},
         "target_mix": {"native_mac": 350000, "controlled_web": 300000, "cross_app": 150000, "public_desktop": 100000, "public_web": 60000, "grounding": 40000},
+        "train_origins": train_origins,
     }
     for row in counts["breakdown"]:
         key = row["primary_origin"]
@@ -935,6 +939,7 @@ def audit_corpus():
         "scan_error_count": scan["error_count"],
         "train_decisions": train,
         "grade_a_ratio": grade_a / total,
+        "train_grade_a_ratio": train_grade_a / max(train, 1),
         "coverage": coverage,
         "leakage": leakage,
         "negative_controls": negative,
@@ -949,7 +954,13 @@ def audit_corpus():
             "privacy_sample_pass": privacy["pass"],
             "review_gallery_present": bool(gallery.get("families")),
             "train_target_met": train >= TRAIN_TARGET,
-            "grade_a_80_percent": (grade_a / total) >= 0.8,
+            "grade_a_80_percent": (train_grade_a / max(train, 1)) >= 0.8,
+            "source_mix_native_mac_350k_train": train_origins.get("native_mac", 0) >= 350000,
+            "source_mix_controlled_web_300k_train": train_origins.get("controlled_web", 0) >= 300000,
+            "source_mix_cross_app_150k_train": train_origins.get("cross_app", 0) >= 150000,
+            "source_mix_public_desktop_100k_train": train_origins.get("public_desktop", 0) >= 100000,
+            "source_mix_public_web_60k_train": train_origins.get("public_web", 0) >= 60000,
+            "source_mix_grounding_40k_train": train_origins.get("grounding", 0) >= 40000,
             "effective_workflows_200": quality["effective_workflow_count"] >= 200,
             "top10_templates_not_dominant": quality["top10_template_share"] <= 0.5,
             "eval_pack_4000": (read_json(DATA_ROOT / "exports" / "evaluation" / "manifest.json", {}) or {}).get("case_count") == EVAL_TARGET and (read_json(DATA_ROOT / "exports" / "evaluation" / "manifest.json", {}) or {}).get("evaluator_selftest_pass") is True,
