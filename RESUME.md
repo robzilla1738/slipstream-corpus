@@ -39,3 +39,14 @@ Known boundaries:
 5. Full-depth export verification has passed manually at smaller scale and the autonomous chain has passed sample verification at 12,403 rows; autonomous full-depth verification at current/final scale remains pending.
 6. Hundreds of substantively distinct workflow templates are still required; current caps are diversity guards, not quality exemptions.
 7. Controlled grid data generated before the randomness fix was conservatively moved into holdout splits after exact-frame collisions. Newly generated grid data must not be counted as high-quality train coverage until it remains collision-free after scan.
+
+## Highest-impact queued optimization (not yet implemented)
+Screen-lane parallelism for native/cross collection. Screen lane is the critical path
+(~500k combined native+cross target vs ~86 decisions/min serial ceiling). Requires:
+(1) per-lane NativeOps binary copies with distinct process names, (2) replacing
+keystroke-based typing with AX direct value setting so parallel episodes never race
+on global keyboard focus, (3) TextEdit AX-value typing for cross episodes or
+mutual-exclusion scheduling between keystroke-based cross episodes and anything else.
+AX set-value probe was inconclusive (probe instance died from malformed spec;
+error -10006 when process absent). Validate on a real generated fixture spec first.
+Do not parallelize while any co-running episode uses keystrokes.
