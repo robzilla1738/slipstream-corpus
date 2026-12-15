@@ -134,6 +134,12 @@ def migrate(conn: sqlite3.Connection) -> None:
           parquet_sha256 TEXT,
           created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS split_overrides (
+          leakage_group TEXT PRIMARY KEY,
+          chosen_split TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
         CREATE INDEX IF NOT EXISTS idx_export_shards_split ON export_shards(split);
         """
     )

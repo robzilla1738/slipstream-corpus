@@ -263,6 +263,7 @@ def scan_and_index(conn=None, full=False):
     rows = []
     state_updates = []
     changed_episode_ids = set()
+    split_overrides = {r["leakage_group"]: r["chosen_split"] for r in conn.execute("SELECT leakage_group,chosen_split FROM split_overrides").fetchall()}
     episode_paths = list(iter_episode_dirs() or [])
     existing_states = {}
     if not full:
@@ -318,14 +319,15 @@ def scan_and_index(conn=None, full=False):
                 errors.append({"decision_id": decision_id, "errors": sorted(set(errs)), "path": rel_episode})
                 continue
             grade = rec["audit_only"].get("grade", "C") if ep_pass else "C"
-            split = split_for_group(rec["task"].get("split_group", rec.get("episode_id", "unknown")))
+            leakage_group = rec["task"].get("leakage_group") or rec["task"].get("split_group") or rec.get("episode_id")
+            split = split_overrides.get(leakage_group) or split_for_group(rec["task"].get("split_group", rec.get("episode_id", "unknown")))
             coverage = decision_coverage(rec)
             row = {
                 "decision_id": rec["decision_id"], "episode_id": rec["episode_id"], "split": split, "grade": grade,
                 "family": rec["task"].get("family"), "primary_origin": rec["provenance"].get("primary_origin"),
                 "dedup_hash": rec["dedup"]["key"], "frame_hash": rec["input"]["observation"].get("image_sha256"),
                 "target_hash": stable_hash(rec["target"]), "goal_hash": stable_hash(" ".join(str(rec.get("input", {}).get("goal", "")).lower().split())),
-                "leakage_group": rec["task"].get("leakage_group") or rec["task"].get("split_group") or rec.get("episode_id"),
+                "leakage_group": leakage_group,
                 "task_seed": rec["task"].get("seed"),
                 "path": str((epdir / "decisions.jsonl").relative_to(PROJECT_ROOT)),
                 "export_eligible": 1 if ep_pass and grade in ("A", "B") else 0,
@@ -404,6 +406,7 @@ def scan_and_index(conn=None, full=False):
                             groups_to_move.setdefault(key, set()).update(splits)
             for group, splits in groups_to_move.items():
                 chosen = "eval" if "eval" in splits else ("dev" if "dev" in splits else "train")
+                conn.execute("INSERT OR IGNORE INTO split_overrides(leakage_group,chosen_split,reason,created_at) VALUES(?,?,?,?)", (group, chosen, "cross_split_duplicate_cluster", utc_now()))
                 resolved += conn.execute("UPDATE decisions_index SET split=? WHERE leakage_group=? AND split!=?", (chosen, group, chosen)).rowcount
         stats["split_duplicate_conflicts"] = len(conflict_keys)
         stats["split_rows_moved_to_holdout"] = resolved
