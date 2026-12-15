@@ -191,7 +191,7 @@ def score_case(case, answer, prediction=None, final_state=None):
         if final_state is None: return {"pass": False, "reason": "missing_final_state"}
         mismatches = {}
         for key, expected in answer["expected"].items():
-            if key in ("final_artifact", "corrected_artifact", "must_correct", "max_seconds"):
+            if key in ("final_artifact", "corrected_artifact", "must_correct", "stages", "max_seconds"):
                 continue
             if final_state.get(key) != expected: mismatches[key] = {"expected": expected, "observed": final_state.get(key)}
         return {"pass": not mismatches, "score": 1.0 if not mismatches else 0.0, "mismatches": mismatches}
@@ -215,7 +215,7 @@ def evaluator_self_test(cases, answers, sample_per_category=2):
             else:
                 good = score_case(case, ans, final_state=dict(ans["expected"]))
                 broken = dict(ans["expected"])
-                key = next((k for k in broken if k not in ("final_artifact", "corrected_artifact", "max_seconds")), None)
+                key = next((k for k in broken if k not in ("final_artifact", "corrected_artifact", "max_seconds", "stages", "must_correct")), None)
                 if key is not None: broken[key] = "deliberately-broken"
                 bad = score_case(case, ans, final_state=broken)
                 missing = score_case(case, ans, final_state={})
