@@ -60,3 +60,22 @@ convert cross TextEdit typing/save/find to AX set-value and process-targeted men
 then parallelize across multiple TextEdit documents/windows. Cross capture is currently
 FULL SCREEN — parallel native windows would visually corrupt it, so either capture the
 browser/TextEdit windows individually or keep lane serialization until capture is fixed.
+
+## 2026-12-15 quality pivot state
+
+Controlling plan is now quality-first per external review + owner direction
+("make sure the quality is excellent and the corpus is ready"):
+
+1. DONE: set-of-marks vision grounding (src/setmarks.py), native coordinate fix,
+   persistent marks cache, parallel prewarmer (src/prewarm_marks.py).
+2. DONE: field-order shuffle across form generators (93.9% -> 57.2% positional lookup).
+3. DONE: evalpack grid checker fix (166 cases).
+4. IN FLIGHT: pilot freeze 50k (src/pilot_freeze.py, logs/pilot-build.log),
+   marks prewarm backlog (state/setmarks.sqlite3 count grows toward ~250k).
+5. OWED: full export rebuild so production vision rows carry marks (trigger by
+   clearing export_shards/exported_decisions/export_media AFTER prewarm finishes,
+   then let the export job rebuild in staging). Owed: coordinate_space metadata
+   fix in native collectors; deeper fixture layout diversity; eval task-family
+   diversity; native Mac real-app diversity beyond NativeOps.
+
+Collection continues in parallel; scaling is secondary to the quality gates above.
