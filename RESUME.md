@@ -50,3 +50,13 @@ mutual-exclusion scheduling between keystroke-based cross episodes and anything 
 AX set-value probe was inconclusive (probe instance died from malformed spec;
 error -10006 when process absent). Validate on a real generated fixture spec first.
 Do not parallelize while any co-running episode uses keystrokes.
+
+## Cross-app throughput is now the long pole (2026-12-15)
+Native parallel lanes (3x, workers=3 default) validated: ~170 decisions/min during
+native lane turns, 6/6 clean-batch pass rate. 5 lanes regressed (capture contention
+"could not create image from window") — do not exceed 3 without capture batching.
+Cross remains serial keystroke-based ~27/min vs 150k target. Next critical-path project:
+convert cross TextEdit typing/save/find to AX set-value and process-targeted menu actions,
+then parallelize across multiple TextEdit documents/windows. Cross capture is currently
+FULL SCREEN — parallel native windows would visually corrupt it, so either capture the
+browser/TextEdit windows individually or keep lane serialization until capture is fixed.

@@ -29,7 +29,7 @@ def ensure_ops_binary():
         proc = subprocess.run(["swiftc", str(APP_SOURCE), "-o", str(APP_BINARY), "-framework", "Cocoa"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
         if proc.returncode != 0:
             raise RuntimeError("NativeOps compile failed: " + proc.stderr.decode("utf-8", "replace")[-1000:])
-    for lane in ("A", "B", "C"):
+    for lane in ("A", "B", "C", "D", "E"):
         lane_bin = lane_binary(lane)
         if (not lane_bin.exists()) or lane_bin.stat().st_mtime < APP_BINARY.stat().st_mtime:
             import shutil
@@ -665,7 +665,7 @@ def collect_native_ops_episode(workflow, seed, episode_id=None, proc_name="Nativ
     return {"episode_id": episode_id, "ok": final_ok, "decisions": len(decisions) if final_ok else 0, "error": error, "path": str(episode_dir.relative_to(PROJECT_ROOT))}
 
 
-LANES = ["A", "B", "C"]
+LANES = ["A", "B", "C", "D", "E"]
 
 
 def _lane_episode(args):
