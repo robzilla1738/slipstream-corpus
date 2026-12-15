@@ -56,3 +56,7 @@ Added a compile-time static, runtime spec-driven AppKit fixture (`NativeOps`) fo
 ## 2026-12-15 — Headless browser resource lane
 
 Controlled-web collectors explicitly configured with `headless: true` now occupy a separate single-job browser lane rather than the visible-screen lane. Native macOS and cross-app collectors remain mutually exclusive visible-screen actors. This preserves the one-visible-GUI-actor invariant while allowing native collection, headless controlled-web collection, and public import conversion to proceed concurrently under the existing total worker cap. The long-lived supervisor must be naturally restarted for scheduling-policy changes; worker dispatch remains hot-loaded.
+
+## 2026-12-15 — Redundant observation sidecar retention
+
+Per-frame observation JSON sidecars are removed after canonical indexing because the same complete observation object is immutable inside each canonical decision row and frame bytes remain content-addressed. This preserves audit evidence while avoiding a multi-GiB redundant metadata copy at million-decision scale. Native operations planner batches increase from 3 to 20 episodes after end-to-end validation of all eight workflows.

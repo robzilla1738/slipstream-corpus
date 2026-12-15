@@ -179,7 +179,7 @@ def plan_next_jobs(conn):
     for index, workflow in enumerate(native_ops_workflows):
         if counts.get(workflow, 0) >= FAMILY_CAPS.get(workflow, 0):
             continue
-        episodes = 3
+        episodes = 20
         start_seed = int(native_ops_seeds.get(workflow, 500000 + index * 100000))
         key = enqueue(conn, "collect_native_ops", {"workflow": workflow, "episodes": episodes, "start_seed": start_seed, "planner_cycle": cycle}, priority=15)
         planned.append({"job_type": "collect_native_ops", "workflow": workflow, "job_key": key, "episodes": episodes, "start_seed": start_seed})

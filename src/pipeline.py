@@ -181,6 +181,33 @@ def backfill_decision_coverage(conn):
     return updated
 
 
+
+def prune_episode_sidecars(episode_paths):
+    """Remove redundant per-frame observation JSON after canonical indexing.
+
+    The complete observation object is already embedded in each immutable
+    canonical decision row. The sidecar was collection-time debugging evidence;
+    retaining a second copy at million-decision scale would consume many GiB
+    without adding information. Frame bytes remain content-addressed in blobs.
+    """
+    freed = 0
+    removed = 0
+    for epdir in episode_paths:
+        if not (epdir / "decisions.jsonl").exists() or not (epdir / "episode.json").exists():
+            continue
+        obsdir = epdir / "observations"
+        if not obsdir.exists():
+            continue
+        for path in obsdir.glob("*.json"):
+            try:
+                size = path.stat().st_size
+                path.unlink()
+                freed += size
+                removed += 1
+            except OSError:
+                pass
+    return {"removed": removed, "bytes_freed": freed}
+
 def scan_and_index(conn=None, full=False):
     """Incrementally validate and index immutable episode files.
 
@@ -355,6 +382,8 @@ def scan_and_index(conn=None, full=False):
         raise
     indexed_total = conn.execute("SELECT COUNT(*) n FROM decisions_index").fetchone()["n"]
     report = {"generated_at": utc_now(), "stats": dict(stats), "errors": errors[:200], "error_count": len(errors), "indexed_total": indexed_total, "incremental": not full, "episodes_seen": len(episode_paths), "episodes_scanned": len(state_updates)}
+    prune = prune_episode_sidecars(episode_paths)
+    report["sidecar_prune"] = prune
     write_json_atomic(REPORTS_ROOT / "scan.json", report)
     return report
 
