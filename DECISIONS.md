@@ -76,3 +76,7 @@ The dynamic native fixture now covers twenty additional curated business workflo
 ## 2026-12-15 — Supervisor scheduling reload and orphan-safe lanes
 
 The supervisor was restarted once under the updated scheduling policy after confirming the prior coordinator process was dead and clearing only that stale coordinator row. New scheduling accounts for database-active leased/running workers when calculating lane occupancy, so an orphaned worker that continues after a supervisor restart cannot cause a second visible-screen actor to start in the same lane. This is a single-coordinator design: leasing, dependencies and reconciliation remain centralized in SQLite.
+
+## 2026-12-15 — Cross-app workflow variants and compressed JSONL shards
+
+Browser→TextEdit cross-app collection now has five verified workflow variants: reference completion, wrong-reference correction, status completion, closeout completion and reference/owner pair transfer. Browser and TextEdit windows are arranged side by side so the required source facts remain visible during the native edit; validation episodes passed for the original, status and correction variants before autonomous integration. New export JSONL shards are gzip-compressed with deterministic timestamps while remaining newline-delimited canonical JSON; the loader transparently reads plain or gzipped JSONL. This is a storage-format extension needed for million-decision local feasibility, not a schema change.

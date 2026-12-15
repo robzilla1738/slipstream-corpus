@@ -40,6 +40,10 @@ FAMILY_CAPS = {
     "native_quality_checklist": 20000,
     "native_purchase_request": 20000,
     "cross_app_browser_textedit_handoff": 30000,
+    "cross_app_browser_textedit_reference_correction": 30000,
+    "cross_app_browser_textedit_status_completion": 30000,
+    "cross_app_browser_textedit_closeout_note": 30000,
+    "cross_app_browser_textedit_pair_transfer": 30000,
 }
 
 
@@ -66,6 +70,7 @@ def plan_next_jobs(conn):
     native_seed = int(state.get("next_native_seed", 90000))
     finder_seed = int(state.get("next_finder_seed", 120000))
     cross_seed = int(state.get("next_cross_seed", 100000))
+    cross_seeds = dict(state.get("next_cross_seeds") or {})
     workbench_seed = int(state.get("next_workbench_seed", 150000))
     native_ops_seeds = dict(state.get("next_native_ops_seeds") or {})
 
@@ -185,12 +190,25 @@ def plan_next_jobs(conn):
         planned.append({"job_type": "collect_native_ops", "workflow": workflow, "job_key": key, "episodes": episodes, "start_seed": start_seed})
         deps.append(key)
         native_ops_seeds[workflow] = start_seed + episodes * 47 + 1000
-    if cross_n < FAMILY_CAPS["cross_app_browser_textedit_handoff"]:
+    try:
+        import crosscollect
+        cross_workflows = list(crosscollect.CROSS_VARIANTS)
+    except Exception:
+        cross_workflows = ["browser_textedit_reference_update"]
+    for index, workflow in enumerate(cross_workflows):
+        family = crosscollect.CROSS_VARIANTS[workflow]["family"] if workflow in crosscollect.CROSS_VARIANTS else "cross_app_browser_textedit_handoff"
+        if counts.get(family, 0) >= FAMILY_CAPS.get(family, 30000):
+            continue
         episodes = 4
-        key = enqueue(conn, "collect_cross_handoff", {"episodes": episodes, "start_seed": cross_seed, "planner_cycle": cycle}, priority=15)
-        planned.append({"job_type": "collect_cross_handoff", "job_key": key, "episodes": episodes, "start_seed": cross_seed})
+        if workflow == "browser_textedit_reference_update":
+            start_seed = cross_seed
+            cross_seed += episodes * 37 + 1000
+        else:
+            start_seed = int(cross_seeds.get(workflow, 200000 + index * 100000))
+            cross_seeds[workflow] = start_seed + episodes * 37 + 1000
+        key = enqueue(conn, "collect_cross_handoff", {"workflow": workflow, "episodes": episodes, "start_seed": start_seed, "planner_cycle": cycle}, priority=15)
+        planned.append({"job_type": "collect_cross_handoff", "workflow": workflow, "job_key": key, "episodes": episodes, "start_seed": start_seed})
         deps.append(key)
-        cross_seed += episodes * 37 + 1000
 
     if not deps:
         return {"ok": False, "planned": [], "reason": "all_current_family_caps_reached", "counts": counts}
@@ -219,6 +237,7 @@ def plan_next_jobs(conn):
         "next_native_seed": native_seed,
         "next_finder_seed": finder_seed,
         "next_cross_seed": cross_seed,
+        "next_cross_seeds": cross_seeds,
         "next_recovery_seed": recovery_seed,
         "next_invoice_seed": invoice_seed,
         "next_ops_seeds": ops_seeds,

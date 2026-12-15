@@ -227,11 +227,11 @@ def execute_job(conn, row):
     if job_type == "collect_cross_handoff":
         crosscollect = fresh_module("crosscollect")
         if config.get("episodes"):
-            result = crosscollect.collect_cross_batch(episodes=int(config.get("episodes", 1)), start_seed=int(config.get("start_seed", config.get("seed", 100000))))
+            result = crosscollect.collect_cross_batch(episodes=int(config.get("episodes", 1)), start_seed=int(config.get("start_seed", config.get("seed", 100000))), workflow=config.get("workflow") or "browser_textedit_reference_update")
             if result.get("accepted_decisions", 0) <= 0:
                 raise RuntimeError(f"cross-app collection batch failed: {result}")
             return result, {"accepted_decisions": result.get("accepted_decisions", 0)}, {}
-        result = crosscollect.collect_cross_episode(seed=int(config.get("seed", 100000)), episode_id=config.get("episode_id"))
+        result = crosscollect.collect_cross_episode(seed=int(config.get("seed", 100000)), episode_id=config.get("episode_id"), workflow=config.get("workflow") or "browser_textedit_reference_update")
         if not result.get("ok"):
             raise RuntimeError(f"cross-app collection failed: {result}")
         return result, {"accepted_decisions": result.get("decisions", 0)}, {}

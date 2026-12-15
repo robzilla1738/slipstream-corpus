@@ -10,17 +10,71 @@ from util import DATA_ROOT, PROJECT_ROOT, monotonic_ms, sha256_bytes, stable_has
 from webcollect import chrome_executable
 
 
-def generate_cross_task(seed, episode_id=None):
-    episode_id = episode_id or f"crossapp-{seed:08x}"
+CROSS_VARIANTS = {
+    "browser_textedit_reference_update": {
+        "family": "cross_app_browser_textedit_handoff",
+        "kind": "placeholder",
+        "instruction": "Copy the reference code shown in the browser into the TextEdit handoff note, save it, and leave the other lines unchanged. Cross-app bundle {seed}.",
+    },
+    "browser_textedit_reference_correction": {
+        "family": "cross_app_browser_textedit_reference_correction",
+        "kind": "correction",
+        "instruction": "The TextEdit handoff note contains the wrong reference code. Replace it with the correct reference shown in the browser, save the note, and leave the other lines unchanged. Cross-app correction {seed}.",
+    },
+    "browser_textedit_status_completion": {
+        "family": "cross_app_browser_textedit_status_completion",
+        "kind": "status",
+        "instruction": "Complete the TextEdit status line using both the reference code and owner shown in the browser, save the note, and leave the other lines unchanged. Cross-app status {seed}.",
+    },
+    "browser_textedit_closeout_note": {
+        "family": "cross_app_browser_textedit_closeout_note",
+        "kind": "closeout",
+        "instruction": "Complete the TextEdit closeout note from the browser reference and owner, save it, and leave the other lines unchanged. Cross-app closeout {seed}.",
+    },
+    "browser_textedit_pair_transfer": {
+        "family": "cross_app_browser_textedit_pair_transfer",
+        "kind": "pair",
+        "instruction": "Copy the browser reference code and owner as a pair into the TextEdit tracking note, save it, and leave the other lines unchanged. Cross-app pair transfer {seed}.",
+    },
+}
+
+
+def generate_cross_task(seed, episode_id=None, workflow="browser_textedit_reference_update"):
+    spec = CROSS_VARIANTS[workflow]
+    prefix = "crossapp" if workflow == "browser_textedit_reference_update" else "crossapp-" + workflow.replace("browser_textedit_", "").replace("_", "")
+    episode_id = episode_id or f"{prefix}-{seed:08x}"
     reference = f"RF-{seed % 1000:03d}-{chr(65 + seed % 20)}{seed % 89:02d}"
+    owner = ["A. Rivera", "M. Chen", "S. Patel", "J. Okafor", "L. Brooks"][(seed + 2) % 5]
     distractors = [f"RF-{(seed + 37 * (i + 1)) % 1000:03d}-{chr(65 + (seed + i) % 20)}{(seed + 11 * i) % 89:02d}" for i in range(3)]
-    initial = f"Synthetic handoff note {seed}.\nReference code: PENDING-CODE\nDo not alter the closing line {seed}.\n"
-    expected = initial.replace("PENDING-CODE", reference)
-    instruction = f"Copy the reference code shown in the browser into the TextEdit handoff note, save it, and leave the other lines unchanged. Cross-app bundle {seed}."
+    wrong = distractors[0]
+    closing = f"Do not alter the closing line {seed}.\n"
+    if spec["kind"] == "correction":
+        initial = f"Synthetic handoff note {seed}.\nReference code: {wrong}\n" + closing
+        find_text = wrong
+        replacement = reference
+    elif spec["kind"] == "status":
+        initial = f"Synthetic status note {seed}.\nStatus: PENDING-STATUS\n" + closing
+        find_text = "PENDING-STATUS"
+        replacement = f"{reference} verified with {owner}"
+    elif spec["kind"] == "closeout":
+        initial = f"Synthetic closeout note {seed}.\nCloseout: PENDING-CLOSEOUT\n" + closing
+        find_text = "PENDING-CLOSEOUT"
+        replacement = f"{reference} closed by {owner}"
+    elif spec["kind"] == "pair":
+        initial = f"Synthetic tracking note {seed}.\nTracking pair: PENDING-PAIR\n" + closing
+        find_text = "PENDING-PAIR"
+        replacement = f"{reference} / {owner}"
+    else:
+        initial = f"Synthetic handoff note {seed}.\nReference code: PENDING-CODE\n" + closing
+        find_text = "PENDING-CODE"
+        replacement = reference
+    expected = initial.replace(find_text, replacement)
+    instruction = spec["instruction"].format(seed=seed)
     return {
-        "schema_version": "task.cross_app_handoff.v1", "episode_id": episode_id, "seed": seed, "family": "cross_app_browser_textedit_handoff", "primary_origin": "cross_app",
-        "instruction": instruction, "reference_code": reference, "distractors": distractors, "initial_content": initial, "expected_content": expected,
-        "leakage_group": f"cross-handoff-seedgroup-{seed % 17}", "split_group": f"cross-handoff-seed-{seed % 17}",
+        "schema_version": "task.cross_app_handoff.v2", "episode_id": episode_id, "seed": seed, "workflow": workflow, "family": spec["family"], "primary_origin": "cross_app",
+        "instruction": instruction, "reference_code": reference, "owner": owner, "distractors": distractors, "initial_content": initial, "expected_content": expected,
+        "find_text": find_text, "replacement_text": replacement,
+        "leakage_group": f"{spec['family']}-seedgroup-{seed % 17}", "split_group": f"{spec['family']}-seed-{seed % 17}",
     }
 
 
@@ -29,9 +83,9 @@ def frontmost_process(name):
     return out == "true"
 
 
-def collect_cross_episode(seed=100000, episode_id=None):
+def collect_cross_episode(seed=100000, episode_id=None, workflow="browser_textedit_reference_update"):
     from playwright.sync_api import sync_playwright
-    task = generate_cross_task(seed, episode_id); episode_id = task["episode_id"]
+    task = generate_cross_task(seed, episode_id, workflow=workflow); episode_id = task["episode_id"]
     episode_dir = DATA_ROOT / "episodes" / task["family"] / episode_id
     fixture_dir = PROJECT_ROOT / "state" / "cross_fixtures" / episode_id
     episode_dir.mkdir(parents=True, exist_ok=True); fixture_dir.mkdir(parents=True, exist_ok=True)
@@ -45,20 +99,24 @@ def collect_cross_episode(seed=100000, episode_id=None):
     try:
         subprocess.run(["open", "-a", "TextEdit", str(target)], check=True, timeout=10)
         time.sleep(1.0)
+        try:
+            osascript('tell application "TextEdit" to set bounds of window 1 to {550, 70, 1145, 730}', timeout=5)
+        except Exception:
+            pass
         with sync_playwright() as p:
-            kwargs = {"headless": False, "args": ["--window-size=980,760", "--window-position=80,60"]}
+            kwargs = {"headless": False, "args": ["--window-size=510,760", "--window-position=20,60"]}
             executable = chrome_executable()
             if executable: kwargs["executable_path"] = executable
             browser = p.chromium.launch(**kwargs)
-            page = browser.new_context(viewport={"width": 940, "height": 700}, device_scale_factor=1).new_page()
+            page = browser.new_context(viewport={"width": 480, "height": 700}, device_scale_factor=1).new_page()
             page.goto(f"http://127.0.0.1:{port}/cross?episode={episode_id}", wait_until="networkidle")
             time.sleep(0.8)
             planned = [
                 {"op": "focus_window", "app": "TextEdit"},
                 {"op": "shortcut", "keys": ["cmd", "f"]},
-                {"op": "type", "text": "PENDING-CODE", "context": "find_field"},
+                {"op": "type", "text": task["find_text"], "context": "find_field"},
                 {"op": "batch", "actions": [{"op": "press_key", "key": "enter"}, {"op": "press_key", "key": "escape"}]},
-                {"op": "type", "text": task["reference_code"], "context": "document_selection"},
+                {"op": "type", "text": task["replacement_text"], "context": "document_selection"},
                 {"op": "shortcut", "keys": ["cmd", "s"]},
                 {"op": "report_result", "result": "saved"},
             ]
@@ -85,8 +143,8 @@ def collect_cross_episode(seed=100000, episode_id=None):
                 elif action["op"] == "batch":
                     require_osascript('tell application "System Events" to key code 36\ndelay 0.3\ntell application "System Events" to key code 53', timeout=8)
                     time.sleep(0.4)
-                    ax = textedit_ax_state(); step_ok = ax["selected_text"] == "PENDING-CODE"
-                    expected = {"selected_text": "PENDING-CODE"}; observed = {"selected_text": ax["selected_text"], "ax": ax}
+                    ax = textedit_ax_state(); step_ok = ax["selected_text"] == task["find_text"]
+                    expected = {"selected_text": task["find_text"]}; observed = {"selected_text": ax["selected_text"], "ax": ax}
                 elif action["op"] == "type" and action.get("context") == "document_selection":
                     require_osascript('tell application "System Events" to keystroke ' + json.dumps(action["text"]), timeout=8)
                     time.sleep(0.4)
@@ -110,7 +168,7 @@ def collect_cross_episode(seed=100000, episode_id=None):
                     "schema_version": "slipstream.decision.v1", "decision_id": f"{episode_id}-d{step:02d}", "episode_id": episode_id, "step": step,
                     "input": {"goal": task["instruction"], "recent": recent[-4:], "observation": obs}, "target": dict(action),
                     "provenance": {"source_id": "generated:cross_browser_textedit_fixture", "source_revision": "cross_handoff.v1", "primary_origin": "cross_app", "actor": "scripted_expert", "synthetic": True, "human_demonstration": False, "permission": "original_generated_fixture"},
-                    "task": {"family": task["family"], "seed": seed, "leakage_group": task["leakage_group"], "split_group": task["split_group"], "instruction_revision": 1},
+                    "task": {"family": task["family"], "workflow": workflow, "seed": seed, "leakage_group": task["leakage_group"], "split_group": task["split_group"], "instruction_revision": 1, "coverage": {"app_family": "cross_app_browser_native", "skill": workflow, "difficulty": 4, "modality": "mixed_gui", "loading_behavior": "multi_app_live", "correction_type": "incorrect_initial_reference" if workflow == "browser_textedit_reference_correction" else "none", "language": "en"}},
                     "audit_only": {"pre_frame": obs["frame_id"], "post_frame": None, "check": "cross_handoff_state_v1", "expected": expected, "observed": observed, "invariants": {"neighbor_sha256_before": neighbor_hash}, "step_verified": bool(step_ok), "episode_verified": None, "grade": "A" if step_ok else "C", "timings": {"dispatch_ms": dispatch_ms}},
                     "dedup": {"key": stable_hash({"family": task["family"], "goal": task["instruction"], "frame": obs["image_sha256"], "target": action, "step": step})},
                 }
@@ -139,12 +197,12 @@ def collect_cross_episode(seed=100000, episode_id=None):
     return {"episode_id": episode_id, "ok": final_ok, "decisions": len(decisions) if final_ok else 0, "error": error, "path": str(episode_dir.relative_to(PROJECT_ROOT))}
 
 
-def collect_cross_batch(episodes=1, start_seed=100000):
+def collect_cross_batch(episodes=1, start_seed=100000, workflow="browser_textedit_reference_update"):
     results = []
     for i in range(episodes):
         seed = start_seed + i * 37
         try:
-            results.append(collect_cross_episode(seed=seed))
+            results.append(collect_cross_episode(seed=seed, workflow=workflow))
         except Exception as exc:
             results.append({"episode_id": f"crossapp-{seed:08x}", "ok": False, "decisions": 0, "error": str(exc)})
     return {

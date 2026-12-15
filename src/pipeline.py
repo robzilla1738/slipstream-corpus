@@ -1,3 +1,4 @@
+import gzip
 import json
 import re
 import shutil
@@ -750,8 +751,9 @@ def export_splits(out_root=None, shard_rows=5000):
         for chunk_idx in range(0, len(rows), shard_rows):
             shard_no = start_idx + chunk_idx // shard_rows
             part = rows[chunk_idx:chunk_idx + shard_rows]
-            shard_name = f"{split}-{shard_no:05d}.jsonl"
-            data = "".join(json.dumps(x["canonical"], sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n" for x in part).encode("utf-8")
+            shard_name = f"{split}-{shard_no:05d}.jsonl.gz"
+            raw_data = "".join(json.dumps(x["canonical"], sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n" for x in part).encode("utf-8")
+            data = gzip.compress(raw_data, compresslevel=6, mtime=0)
             write_bytes_atomic(split_dir / shard_name, data)
             shard_sha = sha256_bytes(data)
             shard_rel = str((split_dir / shard_name).relative_to(out_root))
@@ -765,7 +767,7 @@ def export_splits(out_root=None, shard_rows=5000):
                     "primary_origin": [x["primary_origin"] for x in part], "step": [x["canonical"]["step"] for x in part],
                     "canonical_json": [json.dumps(x["canonical"], sort_keys=True, separators=(",", ":"), ensure_ascii=False) for x in part],
                 })
-                parquet_name = shard_name.replace(".jsonl", ".parquet")
+                parquet_name = shard_name.replace(".jsonl.gz", ".parquet")
                 pq.write_table(table, split_dir / parquet_name, compression="zstd")
                 parquet_rel = str((split_dir / parquet_name).relative_to(out_root)); parquet_sha = sha256_file(split_dir / parquet_name)
             except Exception:
@@ -816,7 +818,7 @@ def export_splits(out_root=None, shard_rows=5000):
                 fh.write(json.dumps(line, sort_keys=True, separators=(",", ":")) + "\n")
     # Rebuild compact manifest from immutable shard metadata. This is linear in
     # shard count (hundreds at target scale), not row or frame count.
-    manifest = {"schema_version": "slipstream.export_manifest.v2", "created_at": utc_now(), "splits": {}, "format": "immutable-jsonl+optional-parquet+portable-media", "scan_error_count": scan["error_count"], "incremental": True}
+    manifest = {"schema_version": "slipstream.export_manifest.v2", "created_at": utc_now(), "splits": {}, "format": "immutable-jsonl-or-jsonl-gz+optional-parquet+portable-media", "scan_error_count": scan["error_count"], "incremental": True}
     shard_rows_db = conn.execute("SELECT * FROM export_shards ORDER BY split,shard_file").fetchall()
     counts = conn.execute("SELECT split,COUNT(*) n FROM exported_decisions GROUP BY split").fetchall()
     row_counts = {r["split"]: r["n"] for r in counts}
@@ -825,7 +827,7 @@ def export_splits(out_root=None, shard_rows=5000):
         for r in shard_rows_db:
             if r["split"] != split:
                 continue
-            rec = {"file": r["shard_file"], "rows": r["rows"], "sha256": r["sha256"], "format": "jsonl"}
+            rec = {"file": r["shard_file"], "rows": r["rows"], "sha256": r["sha256"], "format": "jsonl.gz" if r["shard_file"].endswith(".gz") else "jsonl"}
             if r["parquet_file"]:
                 rec["parquet_file"] = r["parquet_file"]; rec["parquet_sha256"] = r["parquet_sha256"]
             shards.append(rec)

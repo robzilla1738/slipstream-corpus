@@ -264,3 +264,18 @@ class SchedulerResourceTests(unittest.TestCase):
         self.assertEqual(job_resource_class("collect_web_ops", {"headless": True}), "browser_headless")
         self.assertEqual(job_resource_class("collect_web_ops", {"headless": False}), "screen")
         self.assertEqual(job_resource_class("collect_native_ops", {}), "screen")
+
+
+class CrossVariantTests(unittest.TestCase):
+    def test_cross_app_variants_have_distinct_completion_requirements(self):
+        from crosscollect import CROSS_VARIANTS, generate_cross_task
+        self.assertGreaterEqual(len(CROSS_VARIANTS), 5)
+        families = set()
+        for workflow in CROSS_VARIANTS:
+            task = generate_cross_task(123456, workflow=workflow)
+            families.add(task["family"])
+            self.assertIn(task["find_text"], task["initial_content"])
+            self.assertNotIn(task["find_text"], task["expected_content"])
+            self.assertIn(task["reference_code"], task["replacement_text"])
+            self.assertTrue(task["instruction"])
+        self.assertEqual(len(families), len(CROSS_VARIANTS))

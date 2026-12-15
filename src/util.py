@@ -85,6 +85,14 @@ def append_jsonl(path: Path, rows) -> None:
 
 
 def read_jsonl(path: Path):
+    path = Path(path)
+    if path.suffix == ".gz":
+        import gzip
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    yield json.loads(line)
+        return
     with open(path, encoding="utf-8") as f:
         for line in f:
             if line.strip():
