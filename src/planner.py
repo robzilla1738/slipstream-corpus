@@ -57,7 +57,7 @@ def family_counts(conn):
 
 
 def origin_counts(conn):
-    rows = conn.execute("SELECT primary_origin,COUNT(*) n FROM decisions_index WHERE export_eligible=1 GROUP BY primary_origin").fetchall()
+    rows = conn.execute("SELECT primary_origin,COUNT(*) n FROM decisions_index WHERE export_eligible=1 AND split='train' GROUP BY primary_origin").fetchall()
     return {(r["primary_origin"] or "unknown"): r["n"] for r in rows}
 
 
