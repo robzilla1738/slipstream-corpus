@@ -332,27 +332,34 @@ def generate_native_ops_task(workflow, seed, episode_id=None):
     return {"schema_version": "task.native_ops.v1", "episode_id": episode_id, "seed": seed, "workflow": workflow, "family": workflow, "primary_origin": "native_mac", "instruction": ensure_unique_instruction(instruction, workflow, seed), "title": spec_template["title"], "submit_label": spec_template["submit"], "fields": fields, "values": values, "leakage_group": f"{workflow}-seedgroup-{seed % 31}", "split_group": f"{workflow}-seed-{seed % 31}"}
 
 
-def ax_eval(expr, timeout=5):
-    return require_osascript('tell application "System Events" to tell process "NativeOps" to get ' + expr, timeout=timeout).strip()
+def ax_eval(expr, timeout=5, proc="NativeOps"):
+    return require_osascript('tell application "System Events" to tell process "' + proc + '" to get ' + expr, timeout=timeout).strip()
 
 
-def ax_exists(expr):
+def ax_exists(expr, proc="NativeOps"):
     try:
-        return ax_eval("exists " + expr) == "true"
+        return ax_eval("exists " + expr, proc=proc) == "true"
     except Exception:
         return False
 
 
-def ax_click(expr):
-    require_osascript('tell application "System Events" to tell process "NativeOps" to click ' + expr, timeout=5)
+def ax_click(expr, proc="NativeOps"):
+    require_osascript('tell application "System Events" to tell process "' + proc + '" to click ' + expr, timeout=5)
 
 
-def ax_focus(expr):
-    require_osascript('tell application "System Events" to tell process "NativeOps" to set focused of ' + expr + ' to true', timeout=5)
+def ax_focus(expr, proc="NativeOps"):
+    require_osascript('tell application "System Events" to tell process "' + proc + '" to set focused of ' + expr + ' to true', timeout=5)
 
 
 def ax_type(text):
     require_osascript('tell application "System Events" to keystroke ' + json.dumps(text), timeout=8)
+
+
+def ax_set_value(proc, expr, text):
+    script = ('tell application "System Events"\ntell process "' + proc + '"\n'
+              'set focused of ' + expr + ' to true\n'
+              'set value of ' + expr + ' to ' + json.dumps(text) + '\nend tell\nend tell')
+    require_osascript(script, timeout=8)
 
 
 def post_hardware_key(keycode):
@@ -386,7 +393,7 @@ def parse_pair(text):
         return None
 
 
-def control_exprs(task):
+def control_exprs(task, proc="NativeOps"):
     mapping = {}
     text_index = 1
     radio_index = 1
@@ -405,16 +412,17 @@ def control_exprs(task):
             checkbox_index += 1
     mapping["validate-button"] = (f'button "Validate entries" of window 1', "button", "Validate entries")
     mapping["submit-button"] = (f'button "{task["submit_label"]}" of window 1', "button", task["submit_label"])
-    if ax_exists('window "Confirm native submission"'):
+    if ax_exists('window "Confirm native submission"', proc=proc):
         mapping["confirm-button"] = ('button "Confirm submission" of window "Confirm native submission"', "button", "Confirm submission")
     return mapping
 
 
-def control_box(expr, obs, cache_key):
+def control_box(expr, obs, cache_key, proc="NativeOps"):
+    cache_key = (proc,) + tuple(cache_key) if isinstance(cache_key, tuple) else (proc, cache_key)
     pair = GLOBAL_CONTROL_CACHE.get(cache_key)
     if pair is None:
-        pos = parse_pair(ax_eval("position of " + expr))
-        size = parse_pair(ax_eval("size of " + expr))
+        pos = parse_pair(ax_eval("position of " + expr, proc=proc))
+        size = parse_pair(ax_eval("size of " + expr, proc=proc))
         pair = (pos, size)
         if pos and size:
             GLOBAL_CONTROL_CACHE[cache_key] = pair
@@ -431,11 +439,11 @@ def control_box(expr, obs, cache_key):
     return [round(left, 3), round(top, 3), round(left + width, 3), round(top + height, 3)]
 
 
-def native_ops_controls(obs, task):
+def native_ops_controls(obs, task, proc="NativeOps"):
     controls = []
-    for key, (expr, role, label) in control_exprs(task).items():
+    for key, (expr, role, label) in control_exprs(task, proc=proc).items():
         try:
-            box = control_box(expr, obs, (task["workflow"], expr))
+            box = control_box(expr, obs, (task["workflow"], expr), proc=proc)
         except Exception:
             box = None
         if box:
@@ -554,23 +562,37 @@ def collect_native_ops_episode(workflow, seed, episode_id=None, proc_name="Nativ
         deadline = time.time() + 8
         while time.time() < deadline and not (state_dir / "state.json").exists():
             time.sleep(0.15)
-        require_osascript('tell application "System Events" to tell process "' + proc_name + '" to set frontmost to true', timeout=5)
+        try:
+            require_osascript('tell application "System Events" to tell process "' + proc_name + '" to set frontmost to true', timeout=5)
+        except Exception:
+            pass
+        win_deadline = time.time() + 6
+        while time.time() < win_deadline and not ax_exists("window 1", proc=proc_name):
+            time.sleep(0.2)
         planned = planned_native_ops_actions(task)
+        if proc_name != "NativeOps":
+            # Parallel lanes cannot hold key-window focus, so keyboard-tab
+            # navigation is impossible to perform truthfully; direct control
+            # targeting keeps every action process-local and verifiable.
+            planned = [a for a in planned if not (a["op"] == "press_key" and a.get("key") == "tab")]
         recent = []
         outcomes = []
         cached_controls = None
         for step, action in enumerate(planned, 1):
             obs = capture_screen(episode_dir, episode_id, step, window_owner=proc_name, ax_owner=proc_name)
             if cached_controls is None:
-                cached_controls = native_ops_controls(obs, task)
+                cached_controls = native_ops_controls(obs, task, proc=proc_name)
             obs["controls"] = [dict(c) for c in cached_controls] + [dict(c) for c in obs.get("ax_controls", [])]
             write_json_atomic(episode_dir / "observations" / f"{obs['frame_id']}.json", obs)
             control_map = {c["key"]: c for c in obs["controls"]}
             if action.get("control") and action["control"] not in control_map:
-                cached_controls = native_ops_controls(obs, task)
-                obs["controls"] = [dict(c) for c in cached_controls]
+                retry_deadline = time.time() + 4
+                while action["control"] not in control_map and time.time() < retry_deadline:
+                    time.sleep(0.3)
+                    cached_controls = native_ops_controls(obs, task, proc=proc_name)
+                    obs["controls"] = [dict(c) for c in cached_controls]
+                    control_map = {c["key"]: c for c in obs["controls"]}
                 write_json_atomic(episode_dir / "observations" / f"{obs['frame_id']}.json", obs)
-                control_map = {c["key"]: c for c in obs["controls"]}
                 if action["control"] not in control_map:
                     raise RuntimeError(f"missing control {action['control']}")
             dispatch_start = monotonic_ms()

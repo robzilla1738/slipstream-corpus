@@ -72,7 +72,10 @@ def capture_screen(episode_dir, episode_id, step, window_owner=None, ax_owner=No
             x, y, width, height = window["bounds"]
         else:
             x = y = width = height = 0
-        proc = subprocess.run([str(fast), str(x), str(y), str(width), str(height), str(out)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=8)
+        cmd = [str(fast), str(x), str(y), str(width), str(height), str(out)]
+        if window_owner:
+            cmd.append(window_owner)
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=8)
         captured = proc.returncode == 0 and out.exists() and out.stat().st_size > 0
     if not captured:
         cmd = ["/usr/sbin/screencapture", "-x"]
@@ -82,6 +85,28 @@ def capture_screen(episode_dir, episode_id, step, window_owner=None, ax_owner=No
         subprocess.run(cmd, check=True, timeout=10)
     data = out.read_bytes()
     out.unlink()
+    if window:
+        # Window-filter captures can include black padding beyond the window
+        # bounds; the window itself is anchored at the top-left of the canvas.
+        # Crop to the exact window pixel size so coordinates and storage stay tight.
+        try:
+            import io
+            from PIL import Image
+            img = Image.open(io.BytesIO(data))
+            wl = max(int(round(window["bounds"][2])), 1)
+            hl = max(int(round(window["bounds"][3])), 1)
+            scale = img.width / wl if wl else 1
+            if scale > 1.01 and abs(scale - round(scale)) < 0.05:
+                scale = round(scale)
+            target_w = min(img.width, int(round(wl * scale)))
+            target_h = min(img.height, int(round(hl * scale)))
+            if target_w < img.width or target_h < img.height:
+                img = img.crop((0, 0, target_w, target_h))
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                data = buf.getvalue()
+        except Exception:
+            pass
     try:
         compressed = compress_image_bytes(data, max_width=768, quality=50)
         data = compressed["data"]
