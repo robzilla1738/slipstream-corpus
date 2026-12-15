@@ -892,6 +892,76 @@ def audit_corpus():
     return result
 
 
+
+def write_release_documents(out_root, audit, export_info):
+    """Write dataset-card, attribution, source-decision and release-manifest artifacts."""
+    out_root = Path(out_root)
+    registry = read_json(PROJECT_ROOT / "config" / "source_registry.json", {}) or {}
+    sources = registry.get("sources", [])
+    counts = audit.get("counts", {})
+    origins = audit.get("coverage", {}).get("origins", {})
+    generated = utc_now()
+
+    card = [
+        "# Slipstream-1M Dataset Card", "", f"Generated: {generated}", "",
+        "## Summary", "",
+        "Slipstream-1M is a verified computer-use decision corpus for training a future small vision-language model. Rows contain a visual observation, compact action target, provenance, task metadata and audit-only verification evidence. The corpus is collected or converted locally; this card is generated with the export.", "",
+        "## Current export counts", "",
+        f"- Indexed decisions: {counts.get('decisions', 0)}", f"- Episodes: {counts.get('episodes', 0)}", f"- Train decisions: {audit.get('train_decisions', 0)}", f"- Grade-A ratio across indexed rows: {audit.get('grade_a_ratio', 0):.3f}", "",
+        "## Composition by primary origin", "",
+    ]
+    for key, value in sorted(origins.items()):
+        card.append(f"- {key}: {value}")
+    card += [
+        "", "## Format and media", "",
+        "Canonical rows are newline-delimited JSON, optionally gzip-compressed as `.jsonl.gz`; optional Parquet shards carry metadata plus canonical JSON. Images are content-addressed files hardlinked or copied into the portable export and mapped by `media_manifest.jsonl`. Coordinates are in stored-image pixels.", "",
+        "## Splits and leakage control", "",
+        "Splits are assigned deterministically at grouped lineage granularity. Exact frame, normalized-goal and leakage-group conflicts are resolved conservatively into holdout partitions. Evaluation cases are never counted as training data.", "",
+        "## Verification and quality", "",
+        "Generated native, controlled-web and cross-app workflows use independent environment/state/payload verification. Public imports are bounded adapters with license, revision, coordinate, privacy and provenance checks. Grade B marks curated/imported demonstrations or grounding rather than environment-verified live completion.", "",
+        "## Privacy and intended use", "",
+        "Synthetic fixtures use fictitious business data. Public rows are sanitized for high-confidence secrets and payment-card-like values, but users should perform their own review before redistribution or training. The intended use is training and evaluation of computer-use models. No model weights, inference endpoint or student benchmark are part of this release.", "",
+        "## Known limitations", "",
+        "Public desktop and web rows are imported agent trajectories rather than human demonstrations. Synthetic workflows are broad but not a substitute for all real software. Native macOS throughput is constrained by the single visible-desktop invariant. The release manifest records machine-checkable gate status for the actual export.",
+    ]
+
+    attribution = ["# Slipstream attribution", "", f"Generated: {generated}", "", "| Source | Revision | License | Use |", "|---|---|---|---|"]
+    decisions_doc = ["# Slipstream source decisions", "", f"Generated: {generated}", ""]
+    for src in sources:
+        attribution.append("| {source_id} | {revision} | {license} | {allowed_use} |".format(**{k: str(src.get(k) or "unspecified") for k in ("source_id", "revision", "license", "allowed_use")}))
+        decisions_doc += [
+            f"## {src.get('source_id')}", "",
+            f"- Decision: {src.get('review_decision')}", f"- Allowed use: {src.get('allowed_use')}", f"- Canonical URL: {src.get('canonical_url')}", f"- Revision: {src.get('revision') or 'not pinned'}", f"- Source split: {src.get('source_split') or 'not applicable'}", f"- License: {src.get('license')}",
+        ]
+        if src.get("notes"):
+            decisions_doc.append(f"- Notes: {src['notes']}")
+        decisions_doc.append("")
+
+    write_bytes_atomic(out_root / "DATASET_CARD.md", ("\n".join(card) + "\n").encode())
+    write_bytes_atomic(out_root / "ATTRIBUTION.md", ("\n".join(attribution) + "\n").encode())
+    write_bytes_atomic(out_root / "SOURCE_DECISIONS.md", ("\n".join(decisions_doc) + "\n").encode())
+
+    sums = out_root / "SHA256SUMS"
+    manifest = {
+        "schema_version": "slipstream.release_manifest.v1",
+        "created_at": generated,
+        "export_manifest": "manifest.json",
+        "dataset_card": {"file": "DATASET_CARD.md", "sha256": sha256_file(out_root / "DATASET_CARD.md")},
+        "attribution": {"file": "ATTRIBUTION.md", "sha256": sha256_file(out_root / "ATTRIBUTION.md")},
+        "source_decisions": {"file": "SOURCE_DECISIONS.md", "sha256": sha256_file(out_root / "SOURCE_DECISIONS.md")},
+        "sha256sums": {"file": "SHA256SUMS", "sha256": sha256_file(sums) if sums.exists() else None},
+        "counts": counts,
+        "train_decisions": audit.get("train_decisions"),
+        "grade_a_ratio": audit.get("grade_a_ratio"),
+        "sources_admitted": [s.get("source_id") for s in sources if str(s.get("allowed_use", "")).startswith("training")],
+        "sources_excluded_or_held": [s.get("source_id") for s in sources if not str(s.get("allowed_use", "")).startswith("training")],
+        "qwen_target": {"model": "Qwen/Qwen3.5-2B-Base", "revision": "b1485b2fa6dfa1287294f269f5fb618e03d52d7c", "weights_included": False},
+        "evaluation": {"cases_file": "separate evaluation export", "answers_included": False},
+        "gates": audit.get("gates", {}),
+    }
+    write_json_atomic(out_root / "release-manifest.json", manifest)
+    return manifest
+
 def release_acceptance():
     audit = audit_corpus()
     export_info = export_splits()
@@ -907,6 +977,10 @@ def release_acceptance():
     gates["eval_pack_4000"] = eval_count >= EVAL_TARGET
     gates["cpu_preprocessing_verified"] = cpu_ok
     gates["export_loader_verified"] = export_ok
+    out_root = PROJECT_ROOT / export_info["out_root"]
+    release_docs = write_release_documents(out_root, audit, export_info)
+    required_docs = [release_docs.get("dataset_card", {}).get("sha256"), release_docs.get("attribution", {}).get("sha256"), release_docs.get("source_decisions", {}).get("sha256"), release_docs.get("sha256sums", {}).get("sha256")]
+    gates["release_documents_complete"] = all(required_docs) and bool(release_docs.get("sources_admitted"))
     missing = [k for k, v in gates.items() if not v]
     release = {
         "schema_version": "slipstream.release_acceptance.v1",
@@ -918,6 +992,7 @@ def release_acceptance():
         "grade_a_ratio": audit["grade_a_ratio"],
         "eval_cases": eval_count,
         "export": export_info["out_root"],
+        "release_manifest": str((out_root / "release-manifest.json").relative_to(PROJECT_ROOT)),
     }
     write_json_atomic(REPORTS_ROOT / "release-acceptance.json", release)
     return release

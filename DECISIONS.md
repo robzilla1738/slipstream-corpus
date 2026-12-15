@@ -80,3 +80,7 @@ The supervisor was restarted once under the updated scheduling policy after conf
 ## 2026-12-15 — Cross-app workflow variants and compressed JSONL shards
 
 Browser→TextEdit cross-app collection now has five verified workflow variants: reference completion, wrong-reference correction, status completion, closeout completion and reference/owner pair transfer. Browser and TextEdit windows are arranged side by side so the required source facts remain visible during the native edit; validation episodes passed for the original, status and correction variants before autonomous integration. New export JSONL shards are gzip-compressed with deterministic timestamps while remaining newline-delimited canonical JSON; the loader transparently reads plain or gzipped JSONL. This is a storage-format extension needed for million-decision local feasibility, not a schema change.
+
+## 2026-12-15 — Release document generation
+
+Release acceptance now writes a dataset card, attribution file, source-decision file and machine-readable release manifest into the export root. The manifest records document/checksum artifacts, admitted and held/excluded sources, target Qwen preprocessing identity, evaluation-answer exclusion and current gates. The source registry was completed for all currently admitted generated fixture families and corrected for the actual native workbench provenance revision.

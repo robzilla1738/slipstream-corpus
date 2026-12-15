@@ -70,7 +70,7 @@
       "notes": "Custom AppKit synthetic work-order fixture using standard macOS controls; no owner data. Episodes are verified from independent fixture events and submission payload.",
       "retrieval_date": "2026-12-15",
       "review_decision": "admit_generated",
-      "revision": "native_workbench.v1",
+      "revision": "native_workbench_form.v1",
       "source_id": "generated:native_workbench_fixture",
       "source_split": "generated"
     },
@@ -89,13 +89,90 @@
       "allowed_use": "training",
       "canonical_url": "local:src/ops_fixture.py",
       "license": "original generated synthetic fixture",
-      "notes": "Synthetic operations workflow console with distinct maintenance, safety, budget, purchasing, inventory, equipment, access, quality, contract, and timesheet workflows; no upstream material or owner data.",
+      "notes": "Synthetic operations workflow console with thirty curated business workflows spanning maintenance, safety, finance, procurement, inventory, equipment, access, quality, contract, timesheet, document control, commissioning, workforce and closeout operations; no upstream material or owner data.",
       "retrieval_date": "2026-12-15",
       "review_decision": "admit_generated",
       "revision": "web_ops.v1",
       "source_id": "generated:web_ops_fixture",
       "source_split": "generated"
+    },
+    {
+      "allowed_use": "training",
+      "canonical_url": "local:fixtures/change-order-form",
+      "license": "original generated synthetic fixture",
+      "notes": "Synthetic construction change-order form with asynchronous validation and exact submission verification; no upstream material.",
+      "retrieval_date": "2026-12-15",
+      "review_decision": "admit_generated",
+      "revision": "web_change_order.v1",
+      "source_id": "generated:web_change_order_fixture",
+      "source_split": "generated"
+    },
+    {
+      "allowed_use": "training",
+      "canonical_url": "local:fixtures/change-order-recovery",
+      "license": "original generated synthetic fixture",
+      "notes": "Synthetic disturbed or incomplete change-order form states requiring corrective completion; no upstream material.",
+      "retrieval_date": "2026-12-15",
+      "review_decision": "admit_generated",
+      "revision": "web_change_order_recovery.v1",
+      "source_id": "generated:web_change_order_recovery_fixture",
+      "source_split": "generated"
+    },
+    {
+      "allowed_use": "training",
+      "canonical_url": "local:fixtures/rfi-grid",
+      "license": "original generated synthetic fixture",
+      "notes": "Synthetic editable RFI grid workflow with batch cell edits and server-side verification; no upstream material.",
+      "retrieval_date": "2026-12-15",
+      "review_decision": "admit_generated",
+      "revision": "web_rfi_grid.v1",
+      "source_id": "generated:web_rfi_grid_fixture",
+      "source_split": "generated"
+    },
+    {
+      "allowed_use": "training",
+      "canonical_url": "local:fixtures/cross-browser-textedit",
+      "license": "original generated synthetic fixture",
+      "notes": "Synthetic side-by-side controlled-browser to TextEdit cross-application transfer, completion and correction workflows; no upstream material or owner data.",
+      "retrieval_date": "2026-12-15",
+      "review_decision": "admit_generated",
+      "revision": "cross_handoff.v2",
+      "source_id": "generated:cross_browser_textedit_fixture",
+      "source_split": "generated"
+    },
+    {
+      "allowed_use": "training",
+      "canonical_url": "local:fixtures/native/NativeOps.swift",
+      "license": "original generated synthetic fixture",
+      "notes": "Spec-driven native AppKit operations fixture with curated business workflows, independent state events, exact submission verification and initial incorrect control states; no upstream material or owner data.",
+      "retrieval_date": "2026-12-15",
+      "review_decision": "admit_generated",
+      "revision": "native_ops.v1",
+      "source_id": "generated:native_ops_fixture",
+      "source_split": "generated"
+    },
+    {
+      "allowed_use": "training",
+      "canonical_url": "local:fixtures/finder-files",
+      "license": "original generated synthetic fixture",
+      "notes": "Synthetic Finder file-rename workflows over generated local files; no owner files are touched.",
+      "retrieval_date": "2026-12-15",
+      "review_decision": "admit_generated",
+      "revision": "native_finder_rename.v1",
+      "source_id": "generated:native_finder_fixture",
+      "source_split": "generated"
+    },
+    {
+      "allowed_use": "training",
+      "canonical_url": "local:fixtures/textedit-documents",
+      "license": "original generated synthetic fixture",
+      "notes": "Synthetic TextEdit document editing and formatting workflows over generated local documents; no owner documents are touched.",
+      "retrieval_date": "2026-12-15",
+      "review_decision": "admit_generated",
+      "revision": "native_textedit.v1",
+      "source_id": "generated:native_textedit_fixture",
+      "source_split": "generated"
     }
   ],
-  "updated_at": "2026-12-15T07:35:00Z"
+  "updated_at": "2026-12-15T09:30:00Z"
 }
