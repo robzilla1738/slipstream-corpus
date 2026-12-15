@@ -247,6 +247,7 @@ def execute_job(conn, row):
             start_shard=config.get("start_shard"),
             shard_count=int(config.get("shard_count", 2)),
             max_trajectories=config.get("max_trajectories"),
+            workers=int(config.get("workers", 3)),
         )
         if not result.get("ok"):
             raise RuntimeError(f"GUI-360 import produced no decisions: {result.get('funnel')}")
@@ -257,6 +258,7 @@ def execute_job(conn, row):
             start_shard=config.get("start_shard"),
             shard_count=int(config.get("shard_count", 1)),
             max_rows=config.get("max_rows"),
+            workers=int(config.get("workers", 4)),
         )
         if not result.get("ok"):
             raise RuntimeError(f"GUI-360 grounding import produced no decisions: {result.get('funnel')}")
@@ -351,8 +353,8 @@ def cmd_supervise(args):
     log_event(conn, "supervisor_started", {"pid": os.getpid(), "interval": args.interval, "mode": "parallel"})
     processed = 0
     running = {}
-    resource_limits = {"screen": 1, "browser_headless": 1, "ingest": 1, "pipeline": 1, "misc": 1}
-    total_limit = 3
+    resource_limits = {"screen": 1, "browser_headless": 1, "ingest": 2, "pipeline": 1, "misc": 1}
+    total_limit = 4
     try:
         while not STOP_FILE.exists():
             renew_coordinator(conn, lease_seconds=max(90, args.interval * 4), state=machine_state())
@@ -376,8 +378,11 @@ def cmd_supervise(args):
             while len(running) < total_limit:
                 candidates = runnable_jobs(conn)
                 chosen = None
+                active_types = {row["job_type"] for row in conn.execute("SELECT DISTINCT job_type FROM jobs WHERE status IN ('leased','running')").fetchall()}
                 for candidate in candidates:
                     if candidate["job_key"] in running:
+                        continue
+                    if candidate["job_type"].startswith("ingest_") and candidate["job_type"] in active_types:
                         continue
                     resource = job_resource_class(candidate["job_type"], json.loads(candidate["config_json"] or "{}"))
                     used = sum(1 for item in running.values() if item["resource"] == resource)

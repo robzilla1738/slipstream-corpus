@@ -141,12 +141,12 @@ def plan_next_jobs(conn):
         planned.append({"job_type": "ingest_webchain", "job_key": key, "max_decisions": 100})
         deps.append(key)
     if gui360_n < FAMILY_CAPS["public_desktop_gui360_use"]:
-        key = enqueue(conn, "ingest_gui360", {"shard_count": 2, "planner_cycle": cycle}, priority=12)
-        planned.append({"job_type": "ingest_gui360", "job_key": key, "shard_count": 2})
+        key = enqueue(conn, "ingest_gui360", {"shard_count": 4, "workers": 8, "planner_cycle": cycle}, priority=12)
+        planned.append({"job_type": "ingest_gui360", "job_key": key, "shard_count": 4})
         deps.append(key)
     if grounding_n < FAMILY_CAPS["public_desktop_gui360_grounding"]:
-        key = enqueue(conn, "ingest_gui360_grounding", {"shard_count": 1, "planner_cycle": cycle}, priority=12)
-        planned.append({"job_type": "ingest_gui360_grounding", "job_key": key, "shard_count": 1})
+        key = enqueue(conn, "ingest_gui360_grounding", {"shard_count": 2, "workers": 8, "planner_cycle": cycle}, priority=12)
+        planned.append({"job_type": "ingest_gui360_grounding", "job_key": key, "shard_count": 2})
         deps.append(key)
 
     eval_manifest = read_json(PROJECT_ROOT / "data" / "exports" / "evaluation" / "manifest.json", {}) or {}
