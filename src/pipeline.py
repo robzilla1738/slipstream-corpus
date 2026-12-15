@@ -704,20 +704,32 @@ def throughput_report(conn, total_decisions):
     return result
 
 
-def _canonical_rows_for_index(index_rows):
-    by_path = defaultdict(set)
+def iter_canonical_rows_for_index(index_rows):
+    """Yield indexed metadata joined to canonical rows one episode file at a time.
+
+    Export must remain memory-bounded at million-row scale. Rows are yielded in
+    deterministic path/decision order; an episode's rows stay contiguous.
+    """
+    by_path = defaultdict(list)
     for row in index_rows:
-        by_path[row["path"]].add(row["decision_id"])
-    found = {}
-    for rel_path, wanted in by_path.items():
+        by_path[row["path"]].append(row)
+    missing = []
+    for rel_path in sorted(by_path):
+        metas = sorted(by_path[rel_path], key=lambda r: r["decision_id"])
+        wanted = {r["decision_id"] for r in metas}
+        found = {}
         path = PROJECT_ROOT / rel_path
         for rec in read_jsonl(path):
             if rec.get("decision_id") in wanted:
                 found[rec["decision_id"]] = rec
-    missing = [(r["decision_id"], r["path"]) for r in index_rows if r["decision_id"] not in found]
+        for meta in metas:
+            rec = found.get(meta["decision_id"])
+            if rec is None:
+                missing.append((meta["decision_id"], meta["path"]))
+            else:
+                yield meta, rec
     if missing:
         raise RuntimeError(f"canonical rows missing for indexed decisions: {missing[:5]}")
-    return found
 
 
 def _portable_media_relpath(image):
@@ -728,13 +740,78 @@ def _portable_media_relpath(image):
         return Path("media") / "external" / rel.name
 
 
+def _write_export_shard(conn, out_root, split, part, shard_no):
+    """Write one immutable canonical shard plus derived views and media."""
+    split_dir = out_root / split
+    split_dir.mkdir(parents=True, exist_ok=True)
+    shard_name = f"{split}-{shard_no:05d}.jsonl.gz"
+    raw_data = "".join(json.dumps(x["canonical"], sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n" for x in part).encode("utf-8")
+    data = gzip.compress(raw_data, compresslevel=6, mtime=0)
+    write_bytes_atomic(split_dir / shard_name, data)
+    shard_sha = sha256_bytes(data)
+    shard_rel = str((split_dir / shard_name).relative_to(out_root))
+    parquet_rel = None; parquet_sha = None
+    try:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        table = pa.table({
+            "decision_id": [x["decision_id"] for x in part], "episode_id": [x["canonical"]["episode_id"] for x in part],
+            "split": [x["split"] for x in part], "grade": [x["grade"] for x in part], "family": [x["family"] for x in part],
+            "primary_origin": [x["primary_origin"] for x in part], "step": [x["canonical"]["step"] for x in part],
+            "canonical_json": [json.dumps(x["canonical"], sort_keys=True, separators=(",", ":"), ensure_ascii=False) for x in part],
+        })
+        parquet_name = shard_name.replace(".jsonl.gz", ".parquet")
+        pq.write_table(table, split_dir / parquet_name, compression="zstd")
+        parquet_rel = str((split_dir / parquet_name).relative_to(out_root)); parquet_sha = sha256_file(split_dir / parquet_name)
+    except Exception:
+        parquet_rel = None; parquet_sha = None
+    from training_views import write_training_view_shards
+    view_records = write_training_view_shards(out_root, split, shard_name, [x["canonical"] for x in part])
+    new_sums = [f"{rec['sha256']}  {rec['file']}" for rec in view_records]
+    media_lines = []
+    for x in part:
+        image = x["canonical"].get("input", {}).get("observation", {}).get("image")
+        digest = x["canonical"].get("input", {}).get("observation", {}).get("image_sha256")
+        if not image or conn.execute("SELECT 1 FROM export_media WHERE image=?", (image,)).fetchone():
+            continue
+        src = PROJECT_ROOT / image
+        if not src.exists():
+            raise RuntimeError(f"missing source media during export: {image}")
+        rel_media = _portable_media_relpath(image)
+        dst = out_root / rel_media
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if not dst.exists():
+            try:
+                import os
+                os.link(src, dst)
+            except OSError:
+                shutil.copy2(src, dst)
+        conn.execute("INSERT OR IGNORE INTO export_media(image,file,sha256,exported_at) VALUES(?,?,?,?)", (image, str(rel_media), digest, utc_now()))
+        media_lines.append({"image": image, "file": str(rel_media), "sha256": digest})
+        new_sums.append(f"{digest}  {rel_media}")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("INSERT INTO export_shards(shard_file,split,rows,sha256,parquet_file,parquet_sha256,created_at) VALUES(?,?,?,?,?,?,?)", (shard_rel, split, len(part), shard_sha, parquet_rel, parquet_sha, utc_now()))
+        for x in part:
+            conn.execute("INSERT INTO exported_decisions(decision_id,split,shard_file,exported_at) VALUES(?,?,?,?)", (x["decision_id"], split, shard_rel, utc_now()))
+        log_event(conn, "export_shard_written", {"shard": shard_rel, "rows": len(part), "split": split})
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    new_sums.append(f"{shard_sha}  {shard_rel}")
+    if parquet_rel and parquet_sha:
+        new_sums.append(f"{parquet_sha}  {parquet_rel}")
+    return new_sums, media_lines, view_records
+
+
 def export_splits(out_root=None, shard_rows=5000):
     """Incrementally export newly indexed eligible decisions into immutable shards.
 
-    Shards and hardlinked media are append-only. Mutable indexes (manifest.json and
-    media_manifest.jsonl) are regenerated/appended as cheap portability metadata;
-    SHA256SUMS covers immutable shard and media payloads. A release-time full
-    verification re-reads those payloads independently.
+    Shards and hardlinked media are append-only. Canonical rows are streamed one
+    source episode at a time so a clean rebuild remains memory-bounded at target
+    scale. Mutable indexes are regenerated as cheap portability metadata;
+    SHA256SUMS covers immutable shard and media payloads.
     """
     conn = connect()
     migrate(conn)
@@ -749,90 +826,36 @@ def export_splits(out_root=None, shard_rows=5000):
                 shutil.rmtree(stale)
         out_root = out_root.parent / (out_root.name + ".rebuild-" + stable_hash({"time": utc_now()})[:10])
         staging_rebuild = True
-    elif shard_count == 0:
-        staging_rebuild = False
     out_root.mkdir(parents=True, exist_ok=True)
     new_index_rows = [dict(r) for r in conn.execute(
         """SELECT d.* FROM decisions_index d LEFT JOIN exported_decisions e ON e.decision_id=d.decision_id
-           WHERE d.export_eligible=1 AND e.decision_id IS NULL ORDER BY d.decision_id"""
+           WHERE d.export_eligible=1 AND e.decision_id IS NULL ORDER BY d.path,d.decision_id"""
     )]
-    canonical = _canonical_rows_for_index(new_index_rows)
-    rows_by_split = defaultdict(list)
-    for meta in new_index_rows:
-        rec = canonical[meta["decision_id"]]
-        rows_by_split[meta["split"]].append({"canonical": rec, "decision_id": rec["decision_id"], "split": meta["split"], "grade": meta["grade"], "family": meta["family"], "primary_origin": meta["primary_origin"]})
+    next_shard = {r["split"]: r["n"] for r in conn.execute("SELECT split,COUNT(DISTINCT shard_file) n FROM export_shards GROUP BY split").fetchall()}
+    buffers = defaultdict(list)
     new_sums = []
     media_lines = []
     new_view_records = []
-    for split, rows in sorted(rows_by_split.items()):
-        rows.sort(key=lambda r: r["decision_id"])
-        split_dir = out_root / split
-        split_dir.mkdir(parents=True, exist_ok=True)
-        start_idx = conn.execute("SELECT COUNT(DISTINCT shard_file) n FROM export_shards WHERE split=?", (split,)).fetchone()["n"]
-        for chunk_idx in range(0, len(rows), shard_rows):
-            shard_no = start_idx + chunk_idx // shard_rows
-            part = rows[chunk_idx:chunk_idx + shard_rows]
-            shard_name = f"{split}-{shard_no:05d}.jsonl.gz"
-            raw_data = "".join(json.dumps(x["canonical"], sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n" for x in part).encode("utf-8")
-            data = gzip.compress(raw_data, compresslevel=6, mtime=0)
-            write_bytes_atomic(split_dir / shard_name, data)
-            shard_sha = sha256_bytes(data)
-            shard_rel = str((split_dir / shard_name).relative_to(out_root))
-            parquet_rel = None; parquet_sha = None
-            try:
-                import pyarrow as pa
-                import pyarrow.parquet as pq
-                table = pa.table({
-                    "decision_id": [x["decision_id"] for x in part], "episode_id": [x["canonical"]["episode_id"] for x in part],
-                    "split": [x["split"] for x in part], "grade": [x["grade"] for x in part], "family": [x["family"] for x in part],
-                    "primary_origin": [x["primary_origin"] for x in part], "step": [x["canonical"]["step"] for x in part],
-                    "canonical_json": [json.dumps(x["canonical"], sort_keys=True, separators=(",", ":"), ensure_ascii=False) for x in part],
-                })
-                parquet_name = shard_name.replace(".jsonl.gz", ".parquet")
-                pq.write_table(table, split_dir / parquet_name, compression="zstd")
-                parquet_rel = str((split_dir / parquet_name).relative_to(out_root)); parquet_sha = sha256_file(split_dir / parquet_name)
-            except Exception:
-                parquet_rel = None; parquet_sha = None
-            from training_views import write_training_view_shards
-            view_records = write_training_view_shards(out_root, split, shard_name, [x["canonical"] for x in part])
-            new_view_records.extend(view_records)
-            for view_rec in view_records:
-                new_sums.append(f"{view_rec['sha256']}  {view_rec['file']}")
-            # Media are content-addressed immutable blobs. Hardlink once, then
-            # record the source-validated digest without rereading every frame.
-            for x in part:
-                image = x["canonical"].get("input", {}).get("observation", {}).get("image")
-                digest = x["canonical"].get("input", {}).get("observation", {}).get("image_sha256")
-                if not image or conn.execute("SELECT 1 FROM export_media WHERE image=?", (image,)).fetchone():
-                    continue
-                src = PROJECT_ROOT / image
-                if not src.exists():
-                    raise RuntimeError(f"missing source media during export: {image}")
-                rel_media = _portable_media_relpath(image)
-                dst = out_root / rel_media
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                if not dst.exists():
-                    try:
-                        import os
-                        os.link(src, dst)
-                    except OSError:
-                        shutil.copy2(src, dst)
-                conn.execute("INSERT OR IGNORE INTO export_media(image,file,sha256,exported_at) VALUES(?,?,?,?)", (image, str(rel_media), digest, utc_now()))
-                media_lines.append({"image": image, "file": str(rel_media), "sha256": digest})
-                new_sums.append(f"{digest}  {rel_media}")
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                conn.execute("INSERT INTO export_shards(shard_file,split,rows,sha256,parquet_file,parquet_sha256,created_at) VALUES(?,?,?,?,?,?,?)", (shard_rel, split, len(part), shard_sha, parquet_rel, parquet_sha, utc_now()))
-                for x in part:
-                    conn.execute("INSERT INTO exported_decisions(decision_id,split,shard_file,exported_at) VALUES(?,?,?,?)", (x["decision_id"], split, shard_rel, utc_now()))
-                log_event(conn, "export_shard_written", {"shard": shard_rel, "rows": len(part), "split": split})
-                conn.execute("COMMIT")
-            except Exception:
-                conn.execute("ROLLBACK")
-                raise
-            new_sums.append(f"{shard_sha}  {shard_rel}")
-            if parquet_rel and parquet_sha:
-                new_sums.append(f"{parquet_sha}  {parquet_rel}")
+
+    def flush(split):
+        if not buffers.get(split):
+            return
+        part = buffers[split]
+        buffers[split] = []
+        shard_no = next_shard.get(split, 0)
+        sums, media, views = _write_export_shard(conn, out_root, split, part, shard_no)
+        next_shard[split] = shard_no + 1
+        new_sums.extend(sums)
+        media_lines.extend(media)
+        new_view_records.extend(views)
+
+    for meta, rec in iter_canonical_rows_for_index(new_index_rows):
+        split = meta["split"]
+        buffers[split].append({"canonical": rec, "decision_id": rec["decision_id"], "split": split, "grade": meta["grade"], "family": meta["family"], "primary_origin": meta["primary_origin"]})
+        if len(buffers[split]) >= shard_rows:
+            flush(split)
+    for split in sorted(buffers):
+        flush(split)
     # Append immutable payload checksums and media mappings. Rare retry duplicates
     # are benign because both path and digest are deterministic.
     if new_sums:
