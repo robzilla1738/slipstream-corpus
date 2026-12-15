@@ -31,6 +31,14 @@ FAMILY_CAPS = {
     "native_mac_textedit_documents": 60000,
     "native_finder_file_rename": 30000,
     "native_mac_workbench_work_order": 50000,
+    "native_maintenance_window": 20000,
+    "native_inventory_adjustment": 20000,
+    "native_safety_permit": 20000,
+    "native_equipment_checkout": 20000,
+    "native_budget_transfer": 20000,
+    "native_access_review": 20000,
+    "native_quality_checklist": 20000,
+    "native_purchase_request": 20000,
     "cross_app_browser_textedit_handoff": 30000,
 }
 
@@ -59,6 +67,7 @@ def plan_next_jobs(conn):
     finder_seed = int(state.get("next_finder_seed", 120000))
     cross_seed = int(state.get("next_cross_seed", 100000))
     workbench_seed = int(state.get("next_workbench_seed", 150000))
+    native_ops_seeds = dict(state.get("next_native_ops_seeds") or {})
 
     planned = []
     deps = []
@@ -162,6 +171,20 @@ def plan_next_jobs(conn):
         planned.append({"job_type": "collect_native_workbench", "job_key": key, "episodes": episodes, "start_seed": workbench_seed})
         deps.append(key)
         workbench_seed += episodes * 43 + 1000
+    try:
+        import native_ops
+        native_ops_workflows = list(native_ops.WORKFLOWS)
+    except Exception:
+        native_ops_workflows = []
+    for index, workflow in enumerate(native_ops_workflows):
+        if counts.get(workflow, 0) >= FAMILY_CAPS.get(workflow, 0):
+            continue
+        episodes = 3
+        start_seed = int(native_ops_seeds.get(workflow, 500000 + index * 100000))
+        key = enqueue(conn, "collect_native_ops", {"workflow": workflow, "episodes": episodes, "start_seed": start_seed, "planner_cycle": cycle}, priority=15)
+        planned.append({"job_type": "collect_native_ops", "workflow": workflow, "job_key": key, "episodes": episodes, "start_seed": start_seed})
+        deps.append(key)
+        native_ops_seeds[workflow] = start_seed + episodes * 47 + 1000
     if cross_n < FAMILY_CAPS["cross_app_browser_textedit_handoff"]:
         episodes = 4
         key = enqueue(conn, "collect_cross_handoff", {"episodes": episodes, "start_seed": cross_seed, "planner_cycle": cycle}, priority=15)
@@ -200,6 +223,7 @@ def plan_next_jobs(conn):
         "next_invoice_seed": invoice_seed,
         "next_ops_seeds": ops_seeds,
         "next_workbench_seed": workbench_seed,
+        "next_native_ops_seeds": native_ops_seeds,
         "updated_at": utc_now(),
         "last_counts": counts,
     }

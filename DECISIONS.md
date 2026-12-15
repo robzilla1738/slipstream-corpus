@@ -48,3 +48,11 @@
 ## 2026-12-15 — First controlled operations template family expansion
 
 - Ten substantively distinct generated controlled-web operations workflows are admitted: maintenance scheduling, safety incident intake, budget transfer, multistep purchase requisition, inventory reconciliation, equipment checkout, access recertification, quality inspection, contract renewal, and crew timesheet entry. They share capture/verification infrastructure but have different business objects, control sequences, layouts, table/wizard behavior, and verification payloads. Each is separately capped so no family can silently dominate coverage.
+
+## 2026-12-15: Dynamic native operations fixture
+
+Added a compile-time static, runtime spec-driven AppKit fixture (`NativeOps`) for eight substantively distinct native operations workflows. The collector uses real keyboard focus traversal for text fields because macOS accessibility presses do not reliably focus `NSTextField` controls; this is represented honestly as `press_key`/`tab` decisions rather than mislabeled clicks. Verification uses independent fixture state, exact submission payloads, atomic state writes, and polling only for in-flight keyboard input. Initial incorrect radio/checkbox states provide native correction coverage. Manual end-to-end episodes passed for all eight workflows before autonomous queue integration.
+
+## 2026-12-15 — Headless browser resource lane
+
+Controlled-web collectors explicitly configured with `headless: true` now occupy a separate single-job browser lane rather than the visible-screen lane. Native macOS and cross-app collectors remain mutually exclusive visible-screen actors. This preserves the one-visible-GUI-actor invariant while allowing native collection, headless controlled-web collection, and public import conversion to proceed concurrently under the existing total worker cap. The long-lived supervisor must be naturally restarted for scheduling-policy changes; worker dispatch remains hot-loaded.

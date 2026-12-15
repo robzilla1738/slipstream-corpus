@@ -221,3 +221,20 @@ class OpsWorkflowTests(unittest.TestCase):
             self.assertGreaterEqual(len(actions), 6)
             self.assertEqual(task["spec_public"]["key"], workflow)
             self.assertIn(task["family"], "controlled_web_" + workflow)
+
+
+class NativeOpsWorkflowTests(unittest.TestCase):
+    def test_native_ops_task_actions_cover_all_workflows(self):
+        import native_ops
+        self.assertGreaterEqual(len(native_ops.WORKFLOWS), 8)
+        for workflow in native_ops.WORKFLOWS:
+            task = native_ops.generate_native_ops_task(workflow, 510101)
+            actions = native_ops.planned_native_ops_actions(task)
+            self.assertEqual(actions[-1]["op"], "report_result")
+            self.assertTrue(any(a["op"] == "type" for a in actions))
+            self.assertTrue(any(a.get("control") == "validate-button" for a in actions))
+            self.assertTrue(any(a.get("control") == "confirm-button" for a in actions))
+            self.assertTrue(task["values"])
+            self.assertTrue(task["instruction"])
+            for field in task["fields"]:
+                self.assertIn(field["key"], task["values"])

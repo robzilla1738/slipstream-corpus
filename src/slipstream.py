@@ -218,6 +218,12 @@ def execute_job(conn, row):
         if result["accepted_decisions"] <= 0:
             raise RuntimeError(f"native workbench collection produced no accepted decisions: {result}")
         return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
+    if job_type == "collect_native_ops":
+        native_ops = fresh_module("native_ops")
+        result = native_ops.collect_native_ops_batch(workflow=config.get("workflow"), episodes=int(config.get("episodes", 3)), start_seed=int(config.get("start_seed", 500000)))
+        if result["accepted_decisions"] <= 0:
+            raise RuntimeError(f"native ops collection produced no accepted decisions: {result}")
+        return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
     if job_type == "collect_cross_handoff":
         crosscollect = fresh_module("crosscollect")
         if config.get("episodes"):
@@ -312,9 +318,12 @@ def cmd_run_job(args):
     return 0 if ok else 1
 
 
-def job_resource_class(job_type):
-    if job_type.startswith("collect_native") or job_type.startswith("collect_cross") or job_type.startswith("collect_web"):
+def job_resource_class(job_type, config=None):
+    config = config or {}
+    if job_type.startswith("collect_native") or job_type.startswith("collect_cross"):
         return "screen"
+    if job_type.startswith("collect_web"):
+        return "browser_headless" if config.get("headless") is True else "screen"
     if job_type.startswith("ingest_"):
         return "ingest"
     if job_type in {"verify_scan", "export", "verify_export", "qwen_cpu_check", "audit", "release_check", "build_eval_pack"}:
@@ -342,7 +351,7 @@ def cmd_supervise(args):
     log_event(conn, "supervisor_started", {"pid": os.getpid(), "interval": args.interval, "mode": "parallel"})
     processed = 0
     running = {}
-    resource_limits = {"screen": 1, "ingest": 1, "pipeline": 1, "misc": 1}
+    resource_limits = {"screen": 1, "browser_headless": 1, "ingest": 1, "pipeline": 1, "misc": 1}
     total_limit = 3
     try:
         while not STOP_FILE.exists():
@@ -370,7 +379,7 @@ def cmd_supervise(args):
                 for candidate in candidates:
                     if candidate["job_key"] in running:
                         continue
-                    resource = job_resource_class(candidate["job_type"])
+                    resource = job_resource_class(candidate["job_type"], json.loads(candidate["config_json"] or "{}"))
                     used = sum(1 for item in running.values() if item["resource"] == resource)
                     if used < resource_limits.get(resource, 1):
                         chosen = (candidate, resource)
