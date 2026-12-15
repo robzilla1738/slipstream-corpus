@@ -72,6 +72,30 @@ def sequence_rows(records, max_len=4):
             chunk = rows[start:start + max_len]
             if len(chunk) < 2:
                 continue
+            # Split at any point requiring a fresh observation: a sequence may
+            # only contain actions whose refs are already present in the first
+            # frame's controls, and must never contain re-observation or
+            # recovery steps whose correct action depends on unseen state.
+            first_ctrls = chunk[0]["input"]["observation"].get("controls") or []
+            first_refs = {c.get("ref") for c in first_ctrls}
+            valid = True
+            for x in chunk[1:]:
+                tgt = x.get("target", {})
+                if tgt.get("op") in ("observe", "wait_for", "clarify"):
+                    valid = False
+                    break
+                ref = tgt.get("ref")
+                if ref and ref not in first_refs:
+                    valid = False
+                    break
+                for child in tgt.get("actions") or []:
+                    if child.get("op") in ("observe", "wait_for", "clarify"):
+                        valid = False
+                        break
+                if not valid:
+                    break
+            if not valid:
+                continue
             first = chunk[0]["input"]["observation"]
             image, image_sha256, marks = first.get("image"), first.get("image_sha256"), None
             try:
@@ -115,10 +139,51 @@ def apply_marks(row, rec):
     return row
 
 
+def resolved_target_box(rec):
+    """Target box in raw observation coordinate space, resolving refs."""
+    tgt = rec.get("target", {})
+    b = tgt.get("box")
+    if b and len(b) == 4:
+        return b
+    ref = tgt.get("ref")
+    if ref:
+        obs = rec.get("input", {}).get("observation", {})
+        for c in obs.get("controls") or []:
+            if c.get("ref") == ref and c.get("box"):
+                return c["box"]
+    return None
+
+
+def target_wholly_offscreen(rec):
+    """True when the target cannot be seen in the frame at all.
+
+    Vision rows must not ask the model to act on an invisible target. Hybrid
+    and structured rows may keep these because the textual control list
+    legitimately encodes offscreen positions and the DOM executor can reveal
+    them, but pixels-only supervision cannot.
+    """
+    b = resolved_target_box(rec)
+    obs = rec.get("input", {}).get("observation", {})
+    sz = obs.get("size_px")
+    if not b or len(b) != 4 or not sz:
+        return False
+    try:
+        from setmarks import infer_box_transform
+        w, h = sz
+        ox, oy, sx, sy = infer_box_transform(obs, w, h)
+        x0 = (b[0] - ox) * sx; y0 = (b[1] - oy) * sy
+        x1 = (b[2] - ox) * sx; y1 = (b[3] - oy) * sy
+        return x1 < 0 or y1 < 0 or x0 >= w or y0 >= h
+    except Exception:
+        return False
+
+
 def rows_for_view(records, view):
     if view in ("vision", "hybrid", "line_dsl"):
         rows = []
         for rec in records:
+            if view == "vision" and target_wholly_offscreen(rec):
+                continue
             row = base_view_row(rec)
             if view == "vision":
                 row = apply_marks(row, rec)
