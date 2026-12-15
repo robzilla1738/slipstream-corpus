@@ -16,10 +16,37 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from util import read_jsonl, sha256_file
 
 
+
+def _load_media_map(export_root):
+    mapping = {}
+    mj = Path(export_root) / "media_manifest.jsonl"
+    if mj.exists():
+        for row in read_jsonl(mj):
+            if row.get("image") and row.get("file"):
+                mapping[row["image"]] = row["file"]
+    return mapping
+
+
+def _resolve_media(export_root, img, media_map):
+    export_root = Path(export_root)
+    candidates = []
+    mapped = media_map.get(img)
+    if mapped:
+        candidates.append(export_root / mapped)
+    if str(img).startswith("data/"):
+        candidates.append(export_root / "media" / str(img)[len("data/"):])
+    candidates.append(export_root / img)
+    candidates.append(export_root / "media" / Path(img).name)
+    for c in candidates:
+        if c.exists():
+            return c
+    return None
+
 def validate_release(export_root, sample_rows=300, seed=0):
     export_root = Path(export_root)
     report = {"export_root": str(export_root), "checks": {}, "pass": False}
     errors = []
+    media_map = _load_media_map(export_root)
 
     # 1. checksums for every file listed in SHA256SUMS
     sums_path = export_root / "SHA256SUMS"
@@ -55,13 +82,7 @@ def validate_release(export_root, sample_rows=300, seed=0):
         obs = rec.get("input", {}).get("observation", {})
         img = obs.get("image")
         if img:
-            # exported media live under media/; canonical rows reference blob paths remapped in views
-            candidates = [export_root / "media" / Path(img).name, export_root / img]
-            found = None
-            for c in candidates:
-                if c.exists():
-                    found = c
-                    break
+            found = _resolve_media(export_root, img, media_map)
             if found:
                 try:
                     from PIL import Image
@@ -108,10 +129,8 @@ def validate_release(export_root, sample_rows=300, seed=0):
             for row in list(read_jsonl(shard))[:50]:
                 vrows += 1
                 img = row.get("image")
-                if img:
-                    cands = [export_root / "media" / Path(img).name, export_root / img]
-                    if not any(c.exists() for c in cands):
-                        errors.append(f"vision media missing:{Path(img).name}")
+                if img and not _resolve_media(export_root, img, media_map):
+                    errors.append(f"vision media missing:{Path(img).name}")
     report["checks"]["vision_join"] = {"rows_sampled": vrows}
 
     # 5. corruption injection proof: a tampered shard must fail checksum

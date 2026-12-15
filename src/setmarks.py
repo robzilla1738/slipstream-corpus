@@ -180,7 +180,7 @@ def cache_lookup(src_sha):
         row = conn.execute("SELECT marked_sha,marked_path FROM marks_v2 WHERE src_sha=?", (src_sha,)).fetchone()
         conn.close()
         if row:
-            return {"image": row[1], "image_sha256": row[0], "marks": "set_of_refs.v1"}
+            return {"image": row[1], "image_sha256": row[0], "marks": "set_of_refs.v2"}
     except Exception:
         pass
     return None
