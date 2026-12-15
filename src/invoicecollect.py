@@ -127,13 +127,17 @@ def collect_invoice_episode(seed, headless=True, actor="scripted_expert", episod
             timings["launch_ms"] = monotonic_ms() - t0
             page = browser.new_context(viewport={"width": viewport["width"], "height": viewport["height"]}, device_scale_factor=1).new_page()
             page.goto(f"http://127.0.0.1:{port}/invoice?episode={episode_id}", wait_until="networkidle")
+            edit_actions = [
+                {"op": "select", "control": "cost-code", "value": task["cost_code"]},
+                {"op": "type", "control": "tax-amount", "text": task["tax"]},
+                {"op": "click", "control": "scope-verified"},
+            ]
+            random.Random(("field-order", episode_id, task["seed"])).shuffle(edit_actions)
             planned = [
                 {"op": "select", "control": "vendor-filter", "value": task["vendor"]},
                 {"op": "type", "control": "invoice-search", "text": task["target"]["id"]},
                 {"op": "click", "control": "row-" + task["target"]["id"]},
-                {"op": "select", "control": "cost-code", "value": task["cost_code"]},
-                {"op": "type", "control": "tax-amount", "text": task["tax"]},
-                {"op": "click", "control": "scope-verified"},
+            ] + edit_actions + [
                 {"op": "click", "control": "approve-button"},
                 {"op": "click", "control": "confirm-button"},
                 {"op": "report_result", "result": "approved"},

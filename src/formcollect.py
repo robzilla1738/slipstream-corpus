@@ -114,13 +114,16 @@ def collect_form_episode(seed, headless=True, actor="scripted_expert", episode_i
             timings["launch_ms"] = monotonic_ms() - t0
             page = browser.new_context(viewport={"width": viewport["width"], "height": viewport["height"]}, device_scale_factor=1).new_page()
             page.goto(f"http://127.0.0.1:{port}/form?episode={episode_id}", wait_until="networkidle")
-            planned = [
+            field_actions = [
                 {"op": "select", "control": "co-trade", "value": task["trade"]},
                 {"op": "type", "control": "co-amount", "state_key": "amount", "text": task["amount"]},
                 {"op": "click", "control": "priority-" + task["priority"].lower()},
                 {"op": "type", "control": "co-date", "state_key": "date", "text": task["date"]},
                 {"op": "type", "control": "co-code", "state_key": "code", "text": task["code"]},
                 {"op": "type", "control": "co-description", "state_key": "description", "text": task["description"]},
+            ]
+            random.Random(("field-order", episode_id, task["seed"])).shuffle(field_actions)
+            planned = field_actions + [
                 {"op": "click", "control": "submit-button"},
                 {"op": "click", "control": "confirm-button"},
                 {"op": "report_result", "result": "submitted"},

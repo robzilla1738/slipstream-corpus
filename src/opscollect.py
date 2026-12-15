@@ -456,8 +456,14 @@ def planned_ops_actions(task):
         actions.append({"op": "click", "control": "row-" + task["target_row"]["id"]})
     spec = task["spec_public"]
     pages = sorted({f.get("page", 1) for f in spec["fields"]})
+    # Fill order within a page is task-irrelevant, so shuffle it per episode:
+    # otherwise step N is always the same (op, control) pair for a workflow
+    # and a positional lookup ignores pixels and instructions entirely.
+    order_rng = random.Random(("field-order", task["episode_id"], task["seed"]))
     for page_no in pages:
-        for f in [x for x in spec["fields"] if x.get("page", 1) == page_no]:
+        page_fields = [x for x in spec["fields"] if x.get("page", 1) == page_no]
+        order_rng.shuffle(page_fields)
+        for f in page_fields:
             value = task["values"][f["key"]]
             control = control_for_field(f, value)
             if f["type"] == "select":
