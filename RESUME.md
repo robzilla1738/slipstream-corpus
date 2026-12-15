@@ -84,3 +84,11 @@ empty AX controls (TextEdit flatten intermittently absent; browser half of cross
 episodes has no DOM control grounding at all — merge playwright controls into cross
 observations in the next wave). Vision rows for those frames fall back to unmarked
 images since there is nothing to overlay.
+
+## 2026-12-15 replacement-freeze state (READ FIRST on wake)
+- User directive: corpus frozen at ~230k scale; regenerate controlled-web with shuffled field order to REPLACE pre-shuffle rows; make data excellent; no training/uploads; Desktop 50k pilot is user's, do not touch/regenerate it for them (a corrected rebuild is owed separately).
+- DONE: coordinate transform inference in setmarks (marks v2 cache complete, 359k frames); normalize_control_boxes in training views; internal keys (control_key/edit_index/context) stripped from all model-facing serialization incl. line DSL + histories (action_contract.public_action); vision rows filter wholly-offscreen targets; sequences split at reobservation boundaries; eval checker verifies stages + full correct/wrong/missing/partial selftest matrix passes 32/32; ref-resolution invariant verified 3062/3062.
+- IN FLIGHT: web-only regeneration. planner.json web_only=true. Pre-fix rows superseded (export_eligible=0, superseded=1, 254,129 rows incl dev/eval). Controlled train needs to regrow from ~42k to ~170k. Supervisor running; plan_next deps cleared (cancelled-job deps starve chains — strip depends_on when cancelling).
+- KNOWN GOTCHAS: lease priority ASC; plan_next priority 45 vs collect 12 — fine since misc lane separate. Supervisor crashed once on sqlite lock — restart if dead. created_at in decisions_index is ISO TEXT. controlled_web episodes live in data/episodes/controlled_web_<family>/ dirs.
+- REMAINING (spec order): item5 final positional measurement + report by generator; item6 diversity = document as gap (freeze); item7 runtime matrix test (timed/long/concurrent live verification) partial; item8 blind audit 1000 decisions; item9 release validation incl corruption injection + clean reopen; final full export rebuild THEN corrected pilot rebuild + redelivery to Desktop (needs local machine reconnect).
+- After regeneration completes: kill nothing; enqueue export job; verify; rebuild pilot; deliver; write final audit report + data card.
