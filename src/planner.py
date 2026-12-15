@@ -244,6 +244,28 @@ def plan_next_jobs(conn):
         deps.append(key)
 
     verify = enqueue(conn, "verify_scan", {"planner_cycle": cycle}, priority=20)
+    suppress_export = bool(state.get("suppress_export_until"))
+    if suppress_export:
+        # During controlled regeneration the multi-hour export chain must not
+        # gate indexing: plan_next carries scan_and_index, and chaining it
+        # behind export/audit starves the index while collection continues.
+        next_plan = enqueue(conn, "plan_next", {"planner_cycle": cycle + 1}, priority=25, depends_on=[verify])
+        planned.append({"job_type": "verify_scan", "job_key": verify})
+        planned.append({"job_type": "plan_next", "job_key": next_plan, "cycle": cycle + 1})
+        state.update({
+            "cycle": cycle,
+            "next_web_seed": web_seed, "next_form_seed": form_seed, "next_grid_seed": grid_seed,
+            "next_recovery_seed": recovery_seed, "next_interruption_seed": interruption_seed,
+            "next_invoice_seed": invoice_seed, "next_ops_seeds": ops_seeds,
+            "next_native_seed": native_seed, "next_finder_seed": finder_seed,
+            "next_cross_seed": cross_seed, "next_cross_seeds": cross_seeds,
+            "next_workbench_seed": workbench_seed, "next_native_ops_seeds": native_ops_seeds,
+        })
+        state["schema_version"] = "slipstream.planner_state.v1"
+        state["updated_at"] = utc_now()
+        state["last_counts"] = counts
+        write_json_atomic(PLANNER_STATE, state)
+        return {"ok": True, "cycle": cycle, "planned": planned, "counts": counts, "caps": FAMILY_CAPS, "suppressed_export_chain": True}
     export = enqueue(conn, "export", {"planner_cycle": cycle}, priority=30, depends_on=[verify])
     full_export_check = (cycle % 10 == 1) or sum(counts.values()) < 5000
     export_verify = enqueue(conn, "verify_export", {"full": full_export_check, "planner_cycle": cycle}, priority=32, depends_on=[export])
@@ -276,5 +298,8 @@ def plan_next_jobs(conn):
         "updated_at": utc_now(),
         "last_counts": counts,
     }
+    for flag in ("web_only", "suppress_export_until"):
+        if state.get(flag):
+            new_state[flag] = state[flag]
     write_json_atomic(PLANNER_STATE, new_state)
     return {"ok": True, "cycle": cycle, "planned": planned, "counts": counts, "caps": FAMILY_CAPS}
