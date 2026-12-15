@@ -212,15 +212,41 @@ def make_rows(kind, seed):
     return rows
 
 
+def apply_structural_mode(workflow, spec):
+    """Give generated operation domains distinct interaction archetypes.
+
+    Domain relabeling alone is not meaningful template diversity. Deterministically
+    assign flat workflows to table-selection, two-step wizard, single-column and
+    two-column structures while preserving authored specialist layouts unchanged.
+    """
+    if spec.get("wizard") or spec.get("table"):
+        return spec
+    mode = sum(workflow.encode("utf-8")) % 4
+    if mode == 0:
+        spec["table"] = {"label": spec["title"] + " records", "columns": ["ID", "Name", "Status", "Owner"]}
+    elif mode == 1 and len(spec.get("fields", [])) >= 6:
+        midpoint = (len(spec["fields"]) + 1) // 2
+        for index, item in enumerate(spec["fields"]):
+            item["page"] = 1 if index < midpoint else 2
+        spec["wizard"] = True
+        spec["page_titles"] = ["Primary details", "Review and notes"]
+    elif mode == 2:
+        spec["layout"] = "one"
+    return spec
+
+
 def generate_ops_task(workflow, seed, episode_id=None):
     rng = random.Random(seed + len(workflow))
-    spec = json.loads(json.dumps(SPECS[workflow]))
+    spec = apply_structural_mode(workflow, json.loads(json.dumps(SPECS[workflow])))
     spec["key"] = workflow
     episode_id = episode_id or f"webops-{workflow.replace('_','')}-{seed:08x}"
     date = f"2026-{1 + seed % 12:02d}-{1 + (seed * 7) % 28:02d}"
     later = f"2026-{1 + (seed + 2) % 12:02d}-{1 + (seed * 5 + 4) % 28:02d}"
     rows = make_rows(workflow, seed)
-    row = rows[(seed * 7) % len(rows)] if rows else None
+    if spec.get("table") and not rows:
+        for i in range(10):
+            rows.append({"id": f"REC-{500 + ((seed + i * 17) % 450)}", "Name": workflow.replace("_", " ") + " record " + str(i + 1), "Status": ["Open", "In review", "Ready"][(seed + i) % 3], "Owner": EMPLOYEES[(seed + i) % len(EMPLOYEES)]})
+    row = rows[(seed * 7) % len(rows)] if rows and spec.get("table") else None
     v = {}
     if workflow == "maintenance_schedule":
         v = {"asset": ASSETS[(seed+1)%len(ASSETS)], "priority": ["Routine", "Urgent", "Critical"][(seed//3)%3], "date": date, "recurrence": ["Weekly", "Monthly", "Quarterly"][(seed//5)%3], "technician": TECHS[(seed+2)%len(TECHS)], "notes": rng.choice(["Coordinate roof access with security.", "Shut down only after production approval.", "Use lockout tagout before inspection."])}
@@ -259,8 +285,10 @@ def generate_ops_task(workflow, seed, episode_id=None):
         instruction = spec.get("instruction_template", "").format(**v)
     else:
         raise ValueError(workflow)
+    if row and workflow not in {"inventory_reconciliation", "equipment_checkout", "access_review", "contract_renewal"}:
+        instruction += f" Select row {row['id']} before submitting."
     spec_public = dict(spec)
-    return {"schema_version": "task.web_ops.v1", "episode_id": episode_id, "seed": seed, "workflow": workflow, "family": "controlled_web_" + workflow, "primary_origin": "controlled_web", "instruction": instruction, "spec_public": spec_public, "rows": rows, "target_row": row, "values": v, "leakage_group": f"webops-{workflow}-seedgroup-{seed % 29}", "split_group": f"webops-{workflow}-seed-{seed % 29}"}
+    return {"schema_version": "task.web_ops.v1", "episode_id": episode_id, "seed": seed, "workflow": workflow, "family": "controlled_web_" + workflow, "primary_origin": "controlled_web", "instruction": instruction, "spec_public": spec_public, "rows": rows if spec.get("table") else [], "target_row": row, "values": v, "leakage_group": f"webops-{workflow}-seedgroup-{seed % 29}", "split_group": f"webops-{workflow}-seed-{seed % 29}"}
 
 
 def control_for_field(f, value=None):
