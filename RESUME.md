@@ -92,3 +92,10 @@ images since there is nothing to overlay.
 - KNOWN GOTCHAS: lease priority ASC; plan_next priority 45 vs collect 12 — fine since misc lane separate. Supervisor crashed once on sqlite lock — restart if dead. created_at in decisions_index is ISO TEXT. controlled_web episodes live in data/episodes/controlled_web_<family>/ dirs.
 - REMAINING (spec order): item5 final positional measurement + report by generator; item6 diversity = document as gap (freeze); item7 runtime matrix test (timed/long/concurrent live verification) partial; item8 blind audit 1000 decisions; item9 release validation incl corruption injection + clean reopen; final full export rebuild THEN corrected pilot rebuild + redelivery to Desktop (needs local machine reconnect).
 - After regeneration completes: kill nothing; enqueue export job; verify; rebuild pilot; deliver; write final audit report + data card.
+
+## 2026-12-15 15:15 CST FREEZE STATE (read first on wake)
+- COLLECTION FROZEN. Final: train 140,639 / dev 28,379 / eval 42,375; 30,351 episodes. Supervisor stopped; scanloop stopped.
+- Final export rebuild RUNNING: /tmp/finalexport.log, script /tmp/finalexport.py. Tables wiped; old export deleted. Output data/exports/current (staging current.rebuild-*).
+- AFTER EXPORT COMPLETES: (1) verify_export + views validation + release_validate.py (2) positional-shortcut report already at reports/positional-shortcut.json (3) blind audit reports/blind-audit.json done pre-freeze — rerun on final if time (4) rebuild corrected pilot via pilot_freeze.py (5) package + deliver to user Desktop via local_copy (6) final data card + report to user.
+- scanloop pattern for future indexing: use ledger.connect() (isolation_level=None) — plain sqlite3.connect breaks BEGIN IMMEDIATE.
+- export job chained starvation: never chain plan_next behind export/audit. deps on cancelled jobs = permanent starvation.
