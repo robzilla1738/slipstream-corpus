@@ -248,7 +248,7 @@ def lease_next(conn, worker=None, lease_seconds=120):
         raise
 
 
-def runnable_jobs(conn, limit=30):
+def runnable_jobs(conn, limit=500):
     reclaim_expired(conn)
     rows = conn.execute(
         "SELECT * FROM jobs WHERE status='queued' ORDER BY priority ASC, created_at ASC LIMIT ?",

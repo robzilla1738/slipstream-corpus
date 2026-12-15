@@ -359,7 +359,7 @@ def cmd_supervise(args):
     processed = 0
     running = {}
     resource_limits = {"screen": 1, "browser_headless": 1, "ingest": 2, "pipeline": 1, "misc": 1}
-    total_limit = 4
+    total_limit = 5
     try:
         while not STOP_FILE.exists():
             renew_coordinator(conn, lease_seconds=max(90, args.interval * 4), state=machine_state())
