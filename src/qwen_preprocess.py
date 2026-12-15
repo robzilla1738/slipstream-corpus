@@ -66,7 +66,8 @@ def load_processors():
 
 
 def compact_action(target):
-    return json.dumps(target, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    from action_contract import serialize_action
+    return serialize_action(target)
 
 
 def observation_user_payload(rec, hybrid=True):

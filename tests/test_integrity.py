@@ -218,6 +218,10 @@ class TrainingViewTests(unittest.TestCase):
         self.assertEqual(parse_action(serialize_action(action)), action)
         with self.assertRaises(ActionContractError):
             parse_action('{"op":"shell","command":"rm -rf /"}')
+        from action_contract import dispatcher_mapping, parse_qwen_action, serialize_qwen_action, DISPATCH_CHANNELS, ALLOWED_OPS
+        self.assertEqual(dispatcher_mapping(action)["channel"], "pointer.click")
+        self.assertEqual(parse_qwen_action(serialize_qwen_action(action)), action)
+        self.assertEqual(set(DISPATCH_CHANNELS), ALLOWED_OPS)
 
     def test_training_views_do_not_duplicate_sequence_decisions(self):
         from training_views import rows_for_view

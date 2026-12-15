@@ -59,3 +59,34 @@ def parse_action(serialized):
 
 def roundtrip_action(target):
     return parse_action(serialize_action(target)) == target
+
+DISPATCH_CHANNELS = {
+    "click": "pointer.click", "double_click": "pointer.double_click", "secondary_click": "pointer.secondary_click",
+    "hover": "pointer.hover", "drag": "pointer.drag", "scroll": "pointer.scroll",
+    "type": "keyboard.type", "replace_text": "keyboard.replace_text", "press_key": "keyboard.press_key", "shortcut": "keyboard.shortcut",
+    "select": "control.select", "focus_window": "window.focus", "observe": "environment.observe", "wait_for": "environment.wait_for",
+    "batch": "action.batch", "report_result": "episode.report_result", "clarify": "episode.clarify", "stop": "episode.stop",
+    "finish": "episode.finish", "locate": "grounding.locate",
+}
+
+
+def dispatcher_mapping(target):
+    """Map a validated Slipstream action to an executor channel and arguments.
+
+    The executor boundary is intentionally explicit: training rows use the compact
+    Slipstream vocabulary, while host-specific computer-use adapters implement
+    these channels. Qwen3.5-2B-Base has no separate native computer-use action
+    syntax; the chat-supervised assistant content is the same canonical compact
+    action object, not a second hidden format.
+    """
+    action = validate_action(dict(target))
+    op = action["op"]
+    return {"channel": DISPATCH_CHANNELS[op], "arguments": {k: v for k, v in action.items() if k != "op"}, "action_contract": "slipstream.action.v1"}
+
+
+def serialize_qwen_action(target):
+    return serialize_action(target)
+
+
+def parse_qwen_action(text):
+    return parse_action(text)
