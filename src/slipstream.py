@@ -124,7 +124,7 @@ def execute_job(conn, row):
         return result, {"valid": result["stats"].get("valid", 0), "invalid": result["stats"].get("invalid", 0)}, {"error_count": result["error_count"]}
     if job_type == "export":
         pipeline = fresh_module("pipeline")
-        result = pipeline.export_splits(shard_rows=int(config.get("shard_rows", 5000)))
+        result = pipeline.export_splits(shard_rows=int(config.get("shard_rows", 1000)))
         return result, {"splits": {k: v["rows"] for k, v in result["manifest"]["splits"].items()}}, {}
     if job_type == "verify_export":
         loader = fresh_module("loader")

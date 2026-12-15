@@ -806,7 +806,7 @@ def _write_export_shard(conn, out_root, split, part, shard_no):
     return new_sums, media_lines, view_records
 
 
-def export_splits(out_root=None, shard_rows=5000):
+def export_splits(out_root=None, shard_rows=1000):
     """Incrementally export newly indexed eligible decisions into immutable shards.
 
     Shards and hardlinked media are append-only. Canonical rows are streamed one
