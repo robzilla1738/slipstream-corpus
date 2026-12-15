@@ -181,19 +181,19 @@ def plan_next_jobs(conn):
     # Keep native liveness exercised every cycle without letting the single
     # visible desktop actor starve browser collection. Scaling native requires
     # additional application families and longer uninterrupted runtime.
-    if native_open and native_n < FAMILY_CAPS["native_mac_textedit_documents"] and not has_open_job("collect_native_textedit"):
+    if native_open and cycle % 5 == 1 and native_n < FAMILY_CAPS["native_mac_textedit_documents"] and not has_open_job("collect_native_textedit"):
         episodes = 10
         key = enqueue(conn, "collect_native_textedit", {"episodes": episodes, "start_seed": native_seed, "planner_cycle": cycle}, priority=13)
         planned.append({"job_type": "collect_native_textedit", "job_key": key, "episodes": episodes, "start_seed": native_seed})
         deps.append(key)
         native_seed += episodes * 31 + 1000
-    if native_open and finder_n < FAMILY_CAPS["native_finder_file_rename"] and not has_open_job("collect_native_finder"):
+    if native_open and cycle % 7 == 1 and finder_n < FAMILY_CAPS["native_finder_file_rename"] and not has_open_job("collect_native_finder"):
         episodes = 6
         key = enqueue(conn, "collect_native_finder", {"episodes": episodes, "start_seed": finder_seed, "planner_cycle": cycle}, priority=14)
         planned.append({"job_type": "collect_native_finder", "job_key": key, "episodes": episodes, "start_seed": finder_seed})
         deps.append(key)
         finder_seed += episodes * 41 + 1000
-    if native_open and workbench_n < FAMILY_CAPS["native_mac_workbench_work_order"] and not has_open_job("collect_native_workbench"):
+    if native_open and cycle % 5 == 3 and workbench_n < FAMILY_CAPS["native_mac_workbench_work_order"] and not has_open_job("collect_native_workbench"):
         episodes = 6
         key = enqueue(conn, "collect_native_workbench", {"episodes": episodes, "start_seed": workbench_seed, "planner_cycle": cycle}, priority=15)
         planned.append({"job_type": "collect_native_workbench", "job_key": key, "episodes": episodes, "start_seed": workbench_seed})
