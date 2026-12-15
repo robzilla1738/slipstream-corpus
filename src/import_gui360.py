@@ -24,6 +24,7 @@ from util import (
 DATASET = "cua-lite/GUI-360"
 REVISION = "c6195ff35021eebb35b1335893c2b6aa824aeadf"
 UPSTREAM = "vyokky/GUI-360"
+UPSTREAM_REVISION = "1c46362efaae836c601004e77b98a1aba89a530f"
 SHARD_COUNT = 363
 SUPPORTED_ACTIONS = {"click", "type", "key", "scroll", "drag", "wait"}
 
@@ -31,6 +32,11 @@ SUPPORTED_ACTIONS = {"click", "type", "key", "scroll", "drag", "wait"}
 def hf_download(filename):
     from huggingface_hub import hf_hub_download
     return Path(hf_hub_download(DATASET, filename=filename, revision=REVISION, repo_type="dataset"))
+
+
+def hf_download_upstream(filename):
+    from huggingface_hub import hf_hub_download
+    return Path(hf_hub_download(UPSTREAM, filename=filename, revision=UPSTREAM_REVISION, repo_type="dataset"))
 
 
 def evict_hf_file(path):
@@ -54,6 +60,7 @@ def ensure_receipt():
     receipt_dir = DATA_ROOT / "source" / "gui360"
     receipt_dir.mkdir(parents=True, exist_ok=True)
     readme = hf_download("README.md")
+    upstream_readme = hf_download_upstream("README.md")
     receipt = {
         "schema_version": "slipstream.source_receipt.v1",
         "source_id": DATASET,
@@ -61,8 +68,11 @@ def ensure_receipt():
         "revision": REVISION,
         "retrieved_at": utc_now(),
         "license": "MIT (see upstream vyokky/GUI-360)",
-        "license_evidence": {"README.md": {"sha256": sha256_file(readme), "bytes": readme.stat().st_size}},
-        "upstream_lineage": "cua-lite conversion of GUI-360 desktop/use train trajectories; inline reasoning fields are not imported",
+        "license_evidence": {
+            "cua_lite_README.md": {"sha256": sha256_file(readme), "bytes": readme.stat().st_size, "note": "mirror card says license: other and does not supply separate terms"},
+            "upstream_README.md": {"sha256": sha256_file(upstream_readme), "bytes": upstream_readme.stat().st_size, "revision": UPSTREAM_REVISION, "note": "upstream vyokky/GUI-360 card declares license: mit"},
+        },
+        "upstream_lineage": "cua-lite conversion of GUI-360 desktop/use train trajectories; inline reasoning fields are not imported; permission relies on the pinned upstream MIT declaration",
         "attribution": "GUI-360 authors and cua-lite converters",
         "allowed_use": "training with attribution, subject to local privacy/alignment filtering",
         "review_decision": "admit_official_train_grade_b_after_checks",

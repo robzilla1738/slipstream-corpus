@@ -91,3 +91,5 @@ Release acceptance now writes a dataset card, attribution file, source-decision 
 - 2026-12-15: Autonomous pipeline verification/export/audit is decoupled from completion of long collection batches. Collection remains continuously queued, while scans ingest only atomically completed episodes. Planner skips duplicate open jobs per type/workflow so faster planning cycles cannot flood the queue. [session:339574b4be054e32844394f126e8c13e]
 
 - 2026-12-15: Reduced planned browser/import worker fanout from 6-8 to 4 per job. Native macOS collection is the long-pole lane; excess public/controlled parallelism was overloading the 12-core host without shortening the critical path. [session:339574b4be054e32844394f126e8c13e]
+
+- 2026-12-15: GUI-360 admission evidence now pins upstream vyokky/GUI-360 revision 1c46362efaae836c601004e77b98a1aba89a530f and its MIT-declaring README. The cua-lite mirror's `license: other` ambiguity is explicitly recorded; admission relies on the upstream MIT license for the underlying data, not on an assumed mirror license. [session:339574b4be054e32844394f126e8c13e]

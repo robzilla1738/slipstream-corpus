@@ -55,8 +55,8 @@
     {
       "allowed_use": "training with attribution",
       "canonical_url": "https://huggingface.co/datasets/cua-lite/GUI-360",
-      "license": "MIT (upstream vyokky/GUI-360 lineage)",
-      "notes": "Bounded parquet adapter strips inline reasoning and assistant prose; coordinates are scaled into normalized stored-image pixels. Grounding adapter v3 converts first-person step rationales into compact locate queries or rejects rows that are not defensible visual targets.",
+      "license": "MIT declared by pinned upstream vyokky/GUI-360; cua-lite mirror card says license: other without separate terms",
+      "notes": "Official train shards only. Permission decision relies on pinned upstream MIT README snapshot; mirror transformation terms otherwise undocumented. Reasoning/prose stripped during conversion.",
       "retrieval_date": "2026-12-15",
       "review_decision": "admit_official_desktop_use_train_grade_b_after_checks",
       "revision": "c6195ff35021eebb35b1335893c2b6aa824aeadf",
