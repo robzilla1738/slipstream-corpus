@@ -30,4 +30,6 @@ el('confirm').addEventListener('click',async()=>{const res=await fetch('/api/ops
 
 def render_ops_page(task):
     boot = {"seed": task["seed"], "episode": task["episode_id"], "spec": task["spec_public"], "rows": task.get("rows") or []}
-    return OPS_PAGE.replace("__BOOT_JSON__", json.dumps(boot, separators=(",", ":"))).encode("utf-8")
+    page = OPS_PAGE.replace("__BOOT_JSON__", json.dumps(boot, separators=(",", ":")))
+    page = page.replace("__SEED__", str(task["seed"])).replace("__EPISODE__", str(task["episode_id"])[-8:])
+    return page.encode("utf-8")

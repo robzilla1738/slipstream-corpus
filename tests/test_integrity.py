@@ -258,6 +258,16 @@ class OpsWorkflowTests(unittest.TestCase):
             self.assertIn(task["family"], "controlled_web_" + workflow)
             self.assertNotIn("{", task["instruction"])
 
+    def test_ops_fixture_renders_visible_seed_and_episode(self):
+        from ops_fixture import render_ops_page
+        from opscollect import generate_ops_task
+        task = generate_ops_task("maintenance_schedule", 300001)
+        page = render_ops_page(task).decode("utf-8")
+        self.assertNotIn("__SEED__", page)
+        self.assertNotIn("__EPISODE__", page)
+        self.assertIn(str(task["seed"]), page)
+        self.assertIn(task["episode_id"][-8:], page)
+
 
 class NativeOpsWorkflowTests(unittest.TestCase):
     def test_native_ops_task_actions_cover_all_workflows(self):
