@@ -357,7 +357,7 @@ def select_screen_candidate(conn, candidates):
         return native[0]
     recent = conn.execute(
         """SELECT job_type FROM jobs WHERE job_type IN ('collect_cross_handoff','collect_native_ops','collect_native_textedit','collect_native_finder','collect_native_workbench')
-           AND status IN ('running','leased','complete') ORDER BY updated_at DESC LIMIT 3"""
+           AND status IN ('running','leased','complete') ORDER BY updated_at DESC LIMIT 2"""
     ).fetchall()
     recent_cross = sum(1 for r in recent if screen_lane_category(r["job_type"]) == "cross_app")
     if len(recent) >= 2 and recent_cross == 0:
