@@ -16,6 +16,7 @@
       "properties": {
         "goal": {"type": "string"},
         "recent": {"type": "array"},
+        "execution_feedback": {"type": "object"},
         "observation": {
           "type": "object",
           "required": ["frame_id", "image", "image_sha256", "size_px", "coordinate_space", "controls"],
@@ -27,6 +28,12 @@
             "pixel_density": {"type": "number"},
             "coordinate_space": {"type": "object"},
             "controls": {"type": "array"},
+            "ax_controls": {"type": "array"},
+            "accessibility": {"type": "object"},
+            "cursor": {"type": "object"},
+            "held_modifiers": {"type": "array", "items": {"type": "string"}},
+            "frame_state": {"enum": ["settled", "transient", "unknown"]},
+            "frame_state_reason": {"type": "string"},
             "capture_monotonic_ms": {"type": "integer"}
           }
         }

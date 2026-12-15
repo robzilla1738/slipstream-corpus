@@ -14,6 +14,7 @@ FAMILY_CAPS = {
     "controlled_web_change_order_form": 8000,
     "controlled_web_rfi_grid": 5000,
     "controlled_web_change_order_recovery": 10000,
+    "controlled_web_interruption_recovery": 20000,
     "controlled_web_invoice_approval": 15000,
     "controlled_web_crew_timesheet": 12000,
     "controlled_web_contract_renewal": 12000,
@@ -88,6 +89,7 @@ def plan_next_jobs(conn):
     form_seed = int(state.get("next_form_seed", 50000))
     grid_seed = int(state.get("next_grid_seed", 70000))
     recovery_seed = int(state.get("next_recovery_seed", 140000))
+    interruption_seed = int(state.get("next_interruption_seed", 240000))
     invoice_seed = int(state.get("next_invoice_seed", 200000))
     ops_seeds = dict(state.get("next_ops_seeds") or {})
     native_seed = int(state.get("next_native_seed", 90000))
@@ -103,6 +105,7 @@ def plan_next_jobs(conn):
     form_n = counts.get("controlled_web_change_order_form", 0)
     grid_n = counts.get("controlled_web_rfi_grid", 0)
     recovery_n = counts.get("controlled_web_change_order_recovery", 0)
+    interruption_n = counts.get("controlled_web_interruption_recovery", 0)
     invoice_n = counts.get("controlled_web_invoice_approval", 0)
     public_n = counts.get("public_web_trace", 0)
     gui360_n = counts.get("public_desktop_gui360_use", 0)
@@ -138,6 +141,12 @@ def plan_next_jobs(conn):
         planned.append({"job_type": "collect_web_recovery", "job_key": key, "episodes": episodes, "start_seed": recovery_seed})
         deps.append(key)
         recovery_seed += episodes * 37 + 1000
+    if controlled_open and interruption_n < FAMILY_CAPS["controlled_web_interruption_recovery"] and not has_open_job("collect_web_interruption"):
+        episodes = 30
+        key = enqueue(conn, "collect_web_interruption", {"episodes": episodes, "start_seed": interruption_seed, "headless": True, "workers": 4, "planner_cycle": cycle}, priority=12)
+        planned.append({"job_type": "collect_web_interruption", "job_key": key, "episodes": episodes, "start_seed": interruption_seed})
+        deps.append(key)
+        interruption_seed += episodes * 41 + 1000
     if controlled_open and invoice_n < FAMILY_CAPS["controlled_web_invoice_approval"] and not has_open_job("collect_web_invoice"):
         episodes = 50
         key = enqueue(conn, "collect_web_invoice", {"episodes": episodes, "start_seed": invoice_seed, "headless": True, "workers": 4, "planner_cycle": cycle}, priority=12)
@@ -258,7 +267,7 @@ def plan_next_jobs(conn):
         "next_finder_seed": finder_seed,
         "next_cross_seed": cross_seed,
         "next_cross_seeds": cross_seeds,
-        "next_recovery_seed": recovery_seed,
+        "next_recovery_seed": recovery_seed, "next_interruption_seed": interruption_seed,
         "next_invoice_seed": invoice_seed,
         "next_ops_seeds": ops_seeds,
         "next_workbench_seed": workbench_seed,

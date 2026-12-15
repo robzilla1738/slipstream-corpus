@@ -387,3 +387,24 @@ class ActionLineAndFeedbackTests(unittest.TestCase):
         row = rows_for_view([rec], "line_dsl")[0]
         self.assertEqual(row["action"], 'press_key key="enter"')
         self.assertEqual(row["action_contract"], "slipstream.action_line.v1")
+
+
+class InterruptionWorkflowTests(unittest.TestCase):
+    def test_interruption_variants_and_recovery_actions(self):
+        from interruptcollect import KINDS, effective_task, generate_interruption_task, interruption_actions
+        seen = {}
+        for i, kind in enumerate(KINDS):
+            seed = 240000 + i
+            while seed % len(KINDS) != i:
+                seed += 1
+            task = generate_interruption_task(seed)
+            seen[task["disturbance"]] = task
+            actions = interruption_actions(task)
+            self.assertEqual(actions[-1]["op"], "report_result")
+            if task["disturbance"] == "focus_loss":
+                self.assertTrue(any(a.get("recovery_role") == "restore_focus" for a in actions))
+            if task["disturbance"] == "stale_frame":
+                self.assertTrue(any(a["op"] == "observe" for a in actions))
+            if task["disturbance"] == "mid_batch_revision":
+                self.assertNotEqual(effective_task(task)["code"], task["code"])
+        self.assertEqual(set(seen), set(KINDS))
