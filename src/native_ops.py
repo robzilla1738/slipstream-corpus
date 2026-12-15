@@ -449,9 +449,12 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
         require_osascript('tell application "System Events" to tell process "NativeOps" to set frontmost to true', timeout=5)
         planned = planned_native_ops_actions(task)
         recent = []
+        cached_controls = None
         for step, action in enumerate(planned, 1):
             obs = capture_screen(episode_dir, episode_id, step, window_owner="NativeOps")
-            obs["controls"] = native_ops_controls(obs, task)
+            if cached_controls is None:
+                cached_controls = native_ops_controls(obs, task)
+            obs["controls"] = [dict(c) for c in cached_controls]
             write_json_atomic(episode_dir / "observations" / f"{obs['frame_id']}.json", obs)
             control_map = {c["key"]: c for c in obs["controls"]}
             if action.get("control") and action["control"] not in control_map:
