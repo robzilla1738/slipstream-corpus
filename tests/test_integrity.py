@@ -227,7 +227,7 @@ class OpsWorkflowTests(unittest.TestCase):
 class NativeOpsWorkflowTests(unittest.TestCase):
     def test_native_ops_task_actions_cover_all_workflows(self):
         import native_ops
-        self.assertGreaterEqual(len(native_ops.WORKFLOWS), 8)
+        self.assertGreaterEqual(len(native_ops.WORKFLOWS), 28)
         for workflow in native_ops.WORKFLOWS:
             task = native_ops.generate_native_ops_task(workflow, 510101)
             actions = native_ops.planned_native_ops_actions(task)
@@ -239,6 +239,7 @@ class NativeOpsWorkflowTests(unittest.TestCase):
             self.assertTrue(task["instruction"])
             for field in task["fields"]:
                 self.assertIn(field["key"], task["values"])
+            self.assertNotIn("{", task["instruction"])
 
 
 class CoverageIndexingTests(unittest.TestCase):
@@ -248,3 +249,10 @@ class CoverageIndexingTests(unittest.TestCase):
         self.assertEqual(decision_coverage(rec)["template_key"], "gui360_excel_task4")
         rec["task"]["leakage_group"] = "gui360-grounding-excel_4s_10000_1"
         self.assertEqual(decision_coverage(rec)["template_key"], "gui360_excel_task4s")
+
+    def test_cross_modal_counterparts_do_not_inflate_template_count(self):
+        from pipeline import decision_coverage
+        base = {"target": {"op": "click"}, "input": {"recent": []}, "task": {"family": "controlled_web_submittal_review"}}
+        native = {"target": {"op": "click"}, "input": {"recent": []}, "task": {"family": "native_submittal_review"}}
+        self.assertEqual(decision_coverage(base)["template_key"], "submittal_review")
+        self.assertEqual(decision_coverage(native)["template_key"], "submittal_review")

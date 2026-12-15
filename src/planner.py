@@ -177,7 +177,7 @@ def plan_next_jobs(conn):
     except Exception:
         native_ops_workflows = []
     for index, workflow in enumerate(native_ops_workflows):
-        if counts.get(workflow, 0) >= FAMILY_CAPS.get(workflow, 0):
+        if counts.get(workflow, 0) >= FAMILY_CAPS.get(workflow, 20000):
             continue
         episodes = 20
         start_seed = int(native_ops_seeds.get(workflow, 500000 + index * 100000))

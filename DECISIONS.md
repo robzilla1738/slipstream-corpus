@@ -68,3 +68,7 @@ GUI-360 coverage indexing now derives template keys from the application and tas
 ## 2026-12-15 — Controlled operations template expansion to thirty families
 
 Twenty additional curated controlled-web operations families are admitted: submittal/RFI/document/drawing control, change estimating, payment review, procurement expediting, delivery coordination, maintenance logging, safety briefing/hazard/permit/incident workflows, punch assignment, commissioning, warranty, workforce, training, depreciation and vendor prequalification. They are domain-distinct templates rather than seed permutations, use varied field composition and single-page or wizard layouts, and are verified by exact server state/payload checks. Representative single-page and multistep wizard workflows passed live end-to-end before autonomous queue integration.
+
+## 2026-12-15 — Native operations expansion and honest cross-modal coverage keys
+
+The dynamic native fixture now covers twenty additional curated business workflows (28 native operations families total) spanning document control, RFI/submittals, change estimating, delivery/receiving, safety, punch, commissioning, warranty, training, procurement, payment, workforce, equipment, contract closeout and incident investigation. Controlled-web and native counterparts intentionally share semantic `template_key` values where they are the same underlying workflow in a different modality, so cross-modal variants do not inflate the effective independent workflow count. Modality remains separately indexed.
