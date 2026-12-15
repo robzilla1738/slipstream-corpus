@@ -285,7 +285,7 @@ def split_leakage_audit(conn=None):
     groups_checked = conn.execute("SELECT COUNT(DISTINCT leakage_group) n FROM decisions_index").fetchone()["n"]
 
     eval_file = DATA_ROOT / "exports" / "evaluation" / "cases.jsonl"
-    eval_cases = read_jsonl(eval_file) if eval_file.exists() else []
+    eval_cases = list(read_jsonl(eval_file)) if eval_file.exists() else []
     train_frames = {r["frame_hash"] for r in conn.execute("SELECT DISTINCT frame_hash FROM decisions_index WHERE split='train' AND frame_hash IS NOT NULL").fetchall()}
     train_goals = {r["goal_hash"] for r in conn.execute("SELECT DISTINCT goal_hash FROM decisions_index WHERE split='train' AND goal_hash IS NOT NULL").fetchall()}
     train_groups = {r["leakage_group"] for r in conn.execute("SELECT DISTINCT leakage_group FROM decisions_index WHERE split='train' AND leakage_group IS NOT NULL").fetchall()}
