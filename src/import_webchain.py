@@ -32,6 +32,23 @@ def hf_download(filename):
     return Path(hf_hub_download(DATASET, filename=filename, revision=REVISION, repo_type="dataset"))
 
 
+def evict_hf_file(path):
+    try:
+        blob = path.resolve(strict=True)
+    except Exception:
+        blob = None
+    try:
+        if path.is_symlink():
+            path.unlink()
+    except Exception:
+        pass
+    try:
+        if blob and blob.exists() and "blobs" in blob.parts:
+            blob.unlink()
+    except Exception:
+        pass
+
+
 def ensure_receipt():
     receipt_dir = DATA_ROOT / "source" / "webchain"
     receipt_dir.mkdir(parents=True, exist_ok=True)
@@ -363,4 +380,5 @@ def import_webchain_shard(part=None, shard=None, max_windows=20, max_decisions=1
         "decisions_written": decisions_written,
     }
     write_json_atomic(DATA_ROOT / "source" / "webchain" / f"import-{part}-{shard.replace('.parquet','')}.json", result)
+    evict_hf_file(sft_path)
     return result
