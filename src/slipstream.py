@@ -385,15 +385,15 @@ def cmd_supervise(args):
                     if candidate["job_type"].startswith("ingest_") and candidate["job_type"] in active_types:
                         continue
                     resource = job_resource_class(candidate["job_type"], json.loads(candidate["config_json"] or "{}"))
-                    used = sum(1 for item in running.values() if item["resource"] == resource)
-                    for active in conn.execute("SELECT job_type,config_json FROM jobs WHERE status IN ('leased','running')").fetchall():
+                    used_keys = set()
+                    for active in conn.execute("SELECT job_key,job_type,config_json FROM jobs WHERE status IN ('leased','running')").fetchall():
                         try:
                             active_config = json.loads(active["config_json"] or "{}")
                         except Exception:
                             active_config = {}
                         if job_resource_class(active["job_type"], active_config) == resource:
-                            used += 1
-                    if used < resource_limits.get(resource, 1):
+                            used_keys.add(active["job_key"])
+                    if len(used_keys) < resource_limits.get(resource, 1):
                         chosen = (candidate, resource)
                         break
                 if not chosen:
