@@ -60,3 +60,7 @@ Controlled-web collectors explicitly configured with `headless: true` now occupy
 ## 2026-12-15 — Redundant observation sidecar retention
 
 Per-frame observation JSON sidecars are removed after canonical indexing because the same complete observation object is immutable inside each canonical decision row and frame bytes remain content-addressed. This preserves audit evidence while avoiding a multi-GiB redundant metadata copy at million-decision scale. Native operations planner batches increase from 3 to 20 episodes after end-to-end validation of all eight workflows.
+
+## 2026-12-15 — Imported workflow template granularity
+
+GUI-360 coverage indexing now derives template keys from the application and task-number portion of trace identifiers (for example `excel_4_*` becomes `gui360_excel_task4`) rather than treating the entire imported source as one template. This is a coverage-measurement correction, not a claim that imported instances are synthetic templates; leakage grouping remains trace-level and conservative.

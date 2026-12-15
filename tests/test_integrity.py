@@ -238,3 +238,12 @@ class NativeOpsWorkflowTests(unittest.TestCase):
             self.assertTrue(task["instruction"])
             for field in task["fields"]:
                 self.assertIn(field["key"], task["values"])
+
+
+class CoverageIndexingTests(unittest.TestCase):
+    def test_gui360_trace_template_uses_task_family_not_whole_source(self):
+        from pipeline import decision_coverage
+        rec = {"target": {"op": "click"}, "input": {"recent": []}, "task": {"family": "public_desktop_gui360_use", "leakage_group": "gui360-trajectory-excel_4_12345"}}
+        self.assertEqual(decision_coverage(rec)["template_key"], "gui360_excel_task4")
+        rec["task"]["leakage_group"] = "gui360-grounding-excel_4s_10000_1"
+        self.assertEqual(decision_coverage(rec)["template_key"], "gui360_excel_task4s")

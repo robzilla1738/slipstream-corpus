@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -123,13 +124,22 @@ COVERAGE_DEFAULTS = {
 }
 
 
+def gui360_template_key(rec):
+    group = rec.get("task", {}).get("leakage_group") or ""
+    match = re.search(r"gui360-trajectory-([A-Za-z0-9]+)_([0-9]+s?)_", group)
+    if match:
+        return "gui360_" + match.group(1).lower() + "_task" + match.group(2)
+    return None
+
+
 def decision_coverage(rec):
     family = rec.get("task", {}).get("family") or "unknown"
     app, skill, difficulty, modality, loading, correction = COVERAGE_DEFAULTS.get(family, ("unknown", "unmapped", 2, "unknown", "unknown", "unknown"))
     explicit = rec.get("task", {}).get("coverage") or {}
+    imported_template = gui360_template_key(rec) if family.startswith("public_desktop_gui360") else None
     return {
         "op": rec.get("target", {}).get("op", "missing"),
-        "template_key": explicit.get("template_key") or family,
+        "template_key": explicit.get("template_key") or imported_template or family,
         "app_family": explicit.get("app_family") or app,
         "skill": explicit.get("skill") or skill,
         "difficulty": int(explicit.get("difficulty") or difficulty),
@@ -154,31 +164,38 @@ def split_for_group(group: str) -> str:
 
 
 def backfill_decision_coverage(conn):
-    done = conn.execute("SELECT value FROM meta WHERE key='coverage_backfill_v1'").fetchone()
-    if done and done["value"] == "done":
-        return 0
-    paths = [r["path"] for r in conn.execute("SELECT DISTINCT path FROM decisions_index WHERE op IS NULL").fetchall()]
-    updated = 0
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        for rel in paths:
-            path = PROJECT_ROOT / rel
-            if not path.exists():
-                continue
-            for rec in read_jsonl(path):
-                cov = decision_coverage(rec)
-                updated += conn.execute(
-                    """UPDATE decisions_index SET op=?,template_key=?,app_family=?,skill=?,difficulty=?,target_size_bucket=?,modality=?,history_bucket=?,loading_behavior=?,correction_type=?,language=?
-                       WHERE decision_id=? AND op IS NULL""",
-                    (cov["op"], cov["template_key"], cov["app_family"], cov["skill"], cov["difficulty"], cov["target_size_bucket"], cov["modality"], cov["history_bucket"], cov["loading_behavior"], cov["correction_type"], cov["language"], rec.get("decision_id")),
-                ).rowcount
-        conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('coverage_backfill_v1','done')")
-        log_event(conn, "coverage_backfill", {"paths": len(paths), "rows_updated": updated})
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
-    return updated
+    migrations = [
+        ("coverage_backfill_v1", "SELECT DISTINCT path FROM decisions_index WHERE op IS NULL", " AND op IS NULL"),
+        ("coverage_backfill_v2", "SELECT DISTINCT path FROM decisions_index WHERE family LIKE 'public_desktop_gui360%' AND template_key=family", " AND family LIKE 'public_desktop_gui360%' AND template_key=family"),
+    ]
+    total_updated = 0
+    for key, path_sql, row_predicate in migrations:
+        done = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        if done and done["value"] == "done":
+            continue
+        paths = [r["path"] for r in conn.execute(path_sql).fetchall()]
+        updated = 0
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            for rel in paths:
+                path = PROJECT_ROOT / rel
+                if not path.exists():
+                    continue
+                for rec in read_jsonl(path):
+                    cov = decision_coverage(rec)
+                    updated += conn.execute(
+                        """UPDATE decisions_index SET op=?,template_key=?,app_family=?,skill=?,difficulty=?,target_size_bucket=?,modality=?,history_bucket=?,loading_behavior=?,correction_type=?,language=?
+                           WHERE decision_id=?""" + row_predicate,
+                        (cov["op"], cov["template_key"], cov["app_family"], cov["skill"], cov["difficulty"], cov["target_size_bucket"], cov["modality"], cov["history_bucket"], cov["loading_behavior"], cov["correction_type"], cov["language"], rec.get("decision_id")),
+                    ).rowcount
+            conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (key, "done"))
+            log_event(conn, "coverage_backfill", {"migration": key, "paths": len(paths), "rows_updated": updated})
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        total_updated += updated
+    return total_updated
 
 
 
