@@ -182,3 +182,99 @@ def write_view_manifest(out_root, shard_records, curriculum_counts=None):
     }
     write_json_atomic(out_root / "curriculum-manifest.json", curriculum)
     return manifest
+
+def write_sample_pack(out_root, conn, max_rows=24):
+    """Write a small self-contained train-only sample pack inside an export.
+
+    Rows are copies of already exported train decisions and therefore do not add
+    dataset count. Media are hardlinked when possible so the pack stays cheap.
+    """
+    import os
+    import shutil
+    from util import PROJECT_ROOT, read_jsonl, sha256_file
+    out_root = Path(out_root)
+    root = out_root / "sample-pack"
+    if root.exists():
+        shutil.rmtree(root)
+    rows_sql = conn.execute(
+        """SELECT di.path,di.family,di.decision_id FROM exported_decisions ed
+           JOIN decisions_index di ON di.decision_id=ed.decision_id
+           WHERE ed.split='train' ORDER BY di.family,di.decision_id"""
+    ).fetchall()
+    chosen = []
+    family_counts = defaultdict(int)
+    for row in rows_sql:
+        if family_counts[row["family"]] >= 2:
+            continue
+        family_counts[row["family"]] += 1
+        chosen.append(row)
+        if len(chosen) >= max_rows:
+            break
+    media_dir = root / "media"
+    out_rows = []
+    media = []
+    for row in chosen:
+        path = PROJECT_ROOT / row["path"]
+        try:
+            rec = next(read_jsonl(path))
+        except Exception:
+            continue
+        image_rel = ((rec.get("input") or {}).get("observation") or {}).get("image")
+        if image_rel:
+            src = PROJECT_ROOT / image_rel
+            if src.exists():
+                digest = sha256_file(src)
+                dest_name = digest + ".webp"
+                dest = media_dir / dest_name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if not dest.exists():
+                    try:
+                        os.link(src, dest)
+                    except OSError:
+                        shutil.copy2(src, dest)
+                rec["input"]["observation"]["image"] = "media/" + dest_name
+                media.append({"file": "media/" + dest_name, "sha256": digest, "bytes": dest.stat().st_size})
+        out_rows.append(rec)
+    data = gz_bytes(out_rows)
+    write_bytes_atomic(root / "rows.jsonl.gz", data)
+    sums = [sha256_bytes(data) + "  rows.jsonl.gz"] + [m["sha256"] + "  " + m["file"] for m in media]
+    write_bytes_atomic(root / "SHA256SUMS", ("\n".join(sums) + "\n").encode("utf-8"))
+    manifest = {
+        "schema_version": "slipstream.sample_pack_manifest.v1",
+        "created_at": utc_now(),
+        "rows": len(out_rows),
+        "media": len(media),
+        "split": "train",
+        "counting_note": "copies of already exported train decisions; never additional corpus rows",
+        "sanitization_note": "uses only export-eligible rows that passed source, privacy and split admission checks",
+    }
+    write_json_atomic(root / "manifest.json", manifest)
+    return manifest
+
+
+def validate_training_views(out_root, sample_per_view=25):
+    out_root = Path(out_root)
+    result = {"pass": False, "checks": {}}
+    try:
+        from action_contract import parse_action
+        from util import sha256_file
+        manifest = json.loads((out_root / "views-manifest.json").read_text())
+        views = manifest.get("views", {})
+        for name in VIEW_NAMES:
+            shard_infos = (views.get(name) or {}).get("shards", [])
+            files_ok = all((out_root / x["file"]).exists() and sha256_file(out_root / x["file"]) == x["sha256"] for x in shard_infos[:3])
+            parsed = 0
+            for info in shard_infos[:1]:
+                for row in list(read_jsonl(out_root / info["file"]))[:sample_per_view]:
+                    actions = row.get("actions") or [row.get("action")]
+                    for action in actions:
+                        parse_action(action)
+                    parsed += 1
+            result["checks"][name] = {"files_ok": files_ok, "sampled_rows": parsed, "rows": (views.get(name) or {}).get("rows", 0)}
+        sample_manifest = out_root / "sample-pack" / "manifest.json"
+        result["checks"]["sample_pack"] = {"exists": sample_manifest.exists(), "rows": json.loads(sample_manifest.read_text()).get("rows", 0) if sample_manifest.exists() else 0}
+        result["checks"]["preferences_policy"] = manifest.get("preferences", {}).get("rows") == 0 and bool(manifest.get("preferences", {}).get("reason"))
+        result["pass"] = all(v.get("files_ok", True) for k, v in result["checks"].items() if isinstance(v, dict)) and result["checks"]["preferences_policy"]
+    except Exception as exc:
+        result["error"] = str(exc)
+    return result

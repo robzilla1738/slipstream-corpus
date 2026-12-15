@@ -32,9 +32,31 @@ def require_osascript(script: str, timeout=10):
     return result["stdout"]
 
 
-def capture_screen(episode_dir, episode_id, step):
+def window_capture_info(owner):
+    helper = PROJECT_ROOT / "state" / "bin" / "windowinfo"
+    source = PROJECT_ROOT / "fixtures" / "native" / "windowinfo.swift"
+    try:
+        if source.exists() and (not helper.exists() or helper.stat().st_mtime < source.stat().st_mtime):
+            helper.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["/usr/bin/swiftc", str(source), "-o", str(helper)], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        proc = subprocess.run([str(helper), owner], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+        if proc.returncode == 0:
+            parts = proc.stdout.decode().strip().split()
+            if len(parts) >= 5:
+                return {"window_id": parts[0], "bounds": [float(x) for x in parts[1:5]]}
+    except Exception:
+        pass
+    return None
+
+
+def capture_screen(episode_dir, episode_id, step, window_owner=None):
     out = episode_dir / "capture.png"
-    subprocess.run(["/usr/sbin/screencapture", "-x", str(out)], check=True, timeout=10)
+    window = window_capture_info(window_owner) if window_owner else None
+    cmd = ["/usr/sbin/screencapture", "-x"]
+    if window:
+        cmd.extend(["-l", window["window_id"]])
+    cmd.append(str(out))
+    subprocess.run(cmd, check=True, timeout=10)
     data = out.read_bytes()
     out.unlink()
     try:
@@ -57,6 +79,8 @@ def capture_screen(episode_dir, episode_id, step):
         "storage_format": compressed["format"] if compressed else "PNG",
         "pixel_density": 2 if (compressed["source_width"] if compressed else stats.get("width", 0)) > 1600 else 1,
         "coordinate_space": {"origin": "top-left", "units": "image_pixels", "display": "primary", "box_format": "[left,top,right,bottom)"},
+        "capture_window_owner": window_owner if window else None,
+        "capture_window_bounds": window["bounds"] if window else None,
         "controls": [],
         "capture_monotonic_ms": monotonic_ms(),
         "png_stats": stats,

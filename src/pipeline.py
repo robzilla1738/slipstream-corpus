@@ -854,6 +854,8 @@ def export_splits(out_root=None, shard_rows=5000):
     all_view_records = collect_view_shard_records(out_root)
     curriculum_counts = {r["split"]: r["n"] for r in conn.execute("SELECT split,COUNT(*) n FROM exported_decisions GROUP BY split").fetchall()}
     write_view_manifest(out_root, all_view_records, curriculum_counts=curriculum_counts)
+    from training_views import write_sample_pack
+    sample_pack = write_sample_pack(out_root, conn)
     counts = conn.execute("SELECT split,COUNT(*) n FROM exported_decisions GROUP BY split").fetchall()
     row_counts = {r["split"]: r["n"] for r in counts}
     for split in sorted(row_counts):
@@ -878,6 +880,7 @@ def export_splits(out_root=None, shard_rows=5000):
             shutil.rmtree(backup)
         out_root = final_out_root
     manifest["training_views"] = "views-manifest.json"
+    manifest["sample_pack"] = sample_pack
     write_json_atomic(out_root / "manifest.json", manifest)
     return {"out_root": str(out_root.relative_to(PROJECT_ROOT)), "manifest": manifest, "new_rows": len(new_index_rows), "incremental": True, "staging_rebuild": staging_rebuild, "view_rows": sum(r["rows"] for r in all_view_records)}
 

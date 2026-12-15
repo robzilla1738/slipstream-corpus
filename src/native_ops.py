@@ -420,7 +420,7 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
         planned = planned_native_ops_actions(task)
         recent = []
         for step, action in enumerate(planned, 1):
-            obs = capture_screen(episode_dir, episode_id, step)
+            obs = capture_screen(episode_dir, episode_id, step, window_owner="NativeOps")
             obs["controls"] = native_ops_controls(obs, task)
             write_json_atomic(episode_dir / "observations" / f"{obs['frame_id']}.json", obs)
             control_map = {c["key"]: c for c in obs["controls"]}
