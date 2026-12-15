@@ -1,6 +1,6 @@
 {
   "schema_version": "slipstream.source_registry.v1",
-  "updated_at": "2026-12-15T05:55:00Z",
+  "updated_at": "2026-12-15T07:35:00Z",
   "sources": [
     {
       "source_id": "generated:web_register_fixture",
@@ -20,17 +20,17 @@
       "retrieval_date": null,
       "license": "MIT per initial dataset card; requires pinned revision verification",
       "allowed_use": "unresolved",
-      "review_decision": "hold_until_license_revision_alignment_adapter_complete",
+      "review_decision": "hold_storage_infeasible_on_current_vm_and_adapter_incomplete",
       "source_split": "official_train_only_when_verified"
     },
     {
       "source_id": "webagentlab/webchain",
       "canonical_url": "https://huggingface.co/datasets/webagentlab/webchain",
-      "revision": null,
-      "retrieval_date": null,
-      "license": "CC BY 4.0 per initial dataset card; requires pinned revision verification",
-      "allowed_use": "unresolved",
-      "review_decision": "hold_until_license_revision_alignment_adapter_complete",
+      "revision": "59ab57fea3d6270c260b6603418afb93dee8c1ce",
+      "retrieval_date": "2026-12-15",
+      "license": "CC BY 4.0",
+      "allowed_use": "training with attribution",
+      "review_decision": "admit_official_trace_sft_grade_b_after_checks",
       "source_split": "trace_sft_only_single_lineage"
     },
     {
@@ -52,6 +52,17 @@
       "allowed_use": "excluded",
       "review_decision": "exclude_noncommercial_restriction",
       "source_split": null
+    },
+    {
+      "source_id": "cua-lite/GUI-360",
+      "canonical_url": "https://huggingface.co/datasets/cua-lite/GUI-360",
+      "revision": "c6195ff35021eebb35b1335893c2b6aa824aeadf",
+      "retrieval_date": "2026-12-15",
+      "license": "MIT (upstream vyokky/GUI-360 lineage)",
+      "allowed_use": "training with attribution",
+      "review_decision": "admit_official_desktop_use_train_grade_b_after_checks",
+      "source_split": "desktop/use/train only",
+      "notes": "Bounded parquet adapter strips inline reasoning and assistant prose; coordinates are scaled into normalized stored-image pixels."
     }
   ]
 }

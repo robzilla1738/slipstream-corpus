@@ -39,6 +39,27 @@ def ocr_image(path: Path, max_results=500):
     return {"ok": True, "items": items}
 
 
+def luhn_valid(digits):
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        n = int(ch)
+        if i % 2:
+            n *= 2
+            if n > 9:
+                n -= 9
+        total += n
+    return total % 10 == 0
+
+
+def credit_card_matches(text):
+    matches = []
+    for match in PATTERNS["credit_card"].finditer(text):
+        digits = re.sub(r"\D", "", match.group(0))
+        if 13 <= len(digits) <= 19 and luhn_valid(digits):
+            matches.append(match.group(0))
+    return matches
+
+
 def scan_image_privacy(path: Path):
     ocr = ocr_image(path)
     if not ocr.get("ok"):
@@ -46,7 +67,10 @@ def scan_image_privacy(path: Path):
     text = "\n".join(x["text"] for x in ocr["items"])
     hits = []
     for name, pattern in PATTERNS.items():
-        if pattern.search(text):
+        if name == "credit_card":
+            if credit_card_matches(text):
+                hits.append(name)
+        elif pattern.search(text):
             hits.append(name)
     return {
         "pass": not hits,

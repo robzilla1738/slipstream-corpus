@@ -14,6 +14,7 @@ FAMILY_CAPS = {
     "controlled_web_change_order_form": 20000,
     "controlled_web_rfi_grid": 20000,
     "public_web_trace": 60000,
+    "public_desktop_gui360_use": 100000,
     "native_mac_textedit_documents": 200000,
     "native_finder_file_rename": 150000,
     "cross_app_browser_textedit_handoff": 150000,
@@ -47,6 +48,7 @@ def plan_next_jobs(conn):
     form_n = counts.get("controlled_web_change_order_form", 0)
     grid_n = counts.get("controlled_web_rfi_grid", 0)
     public_n = counts.get("public_web_trace", 0)
+    gui360_n = counts.get("public_desktop_gui360_use", 0)
     native_n = counts.get("native_mac_textedit_documents", 0)
     finder_n = counts.get("native_finder_file_rename", 0)
     cross_n = counts.get("cross_app_browser_textedit_handoff", 0)
@@ -74,6 +76,10 @@ def plan_next_jobs(conn):
     if public_n < FAMILY_CAPS["public_web_trace"]:
         key = enqueue(conn, "ingest_webchain", {"max_windows": 20, "max_decisions": 100, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "ingest_webchain", "job_key": key, "max_decisions": 100})
+        deps.append(key)
+    if gui360_n < FAMILY_CAPS["public_desktop_gui360_use"]:
+        key = enqueue(conn, "ingest_gui360", {"shard_count": 2, "planner_cycle": cycle}, priority=12)
+        planned.append({"job_type": "ingest_gui360", "job_key": key, "shard_count": 2})
         deps.append(key)
 
     eval_manifest = read_json(PROJECT_ROOT / "data" / "exports" / "evaluation" / "manifest.json", {}) or {}

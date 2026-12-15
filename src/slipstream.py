@@ -209,6 +209,16 @@ def execute_job(conn, row):
         planner = importlib.reload(planner)
         result = planner.plan_next_jobs(conn)
         return result, {"planned_jobs": len(result.get("planned", []))}, {}
+    if job_type == "ingest_gui360":
+        import_gui360 = fresh_module("import_gui360")
+        result = import_gui360.import_gui360_shard(
+            start_shard=config.get("start_shard"),
+            shard_count=int(config.get("shard_count", 2)),
+            max_trajectories=config.get("max_trajectories"),
+        )
+        if not result.get("ok"):
+            raise RuntimeError(f"GUI-360 import produced no decisions: {result.get('funnel')}")
+        return result, {"accepted_decisions": result["decisions_written"], "episodes": len(result["episodes"])}, {"funnel": result["funnel"]}
     if job_type == "ingest_webchain":
         import_webchain = fresh_module("import_webchain")
         result = import_webchain.import_webchain_shard(

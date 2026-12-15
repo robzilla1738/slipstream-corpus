@@ -13,6 +13,16 @@ Status: incomplete. Machine-readable source receipts live under local `data/sour
 - Modifications: images normalized to WebP max width 768; model-generated reasoning/system prompt fields are not imported; unsupported or sensitive steps are skipped or quarantined; canonical steps are renumbered contiguously while original source IDs remain in provenance
 - Attribution: Fan Sicheng and the WebChain authors
 
+
+### cua-lite/GUI-360
+
+- Revision: `c6195ff35021eebb35b1335893c2b6aa824aeadf`
+- License evidence inspected: upstream README/license metadata, MIT lineage from vyokky/GUI-360
+- Adapter: `src/import_gui360.py`
+- Use: grade-B curated public desktop decisions from official `desktop/use/train` parquet shards after image/action alignment, supported-action parsing, coordinate scaling, sensitive-input rejection and OCR/pattern privacy screening
+- Modifications: images normalized to WebP max width 768; inline reasoning and assistant prose are not imported; terminal Done messages become compact `report_result` targets; unsupported or sensitive steps are skipped or quarantined
+- Attribution: GUI-360 authors and cua-lite converters
+
 ## Explicitly excluded
 
 ### macpaw-research/GUIrilla-Task
@@ -21,6 +31,6 @@ Publisher-described noncommercial terms. Excluded unless separate permission is 
 
 ## Under review / not yet imported
 
-- xlangai/AgentNet
+- xlangai/AgentNet (held: raw image archives exceed current VM storage budget; adapter incomplete)
 - Chengheng/Webintosh
 - showlab/ShowUI-web

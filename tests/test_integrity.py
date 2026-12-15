@@ -114,3 +114,32 @@ class IntegrityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class Gui360ImportTests(unittest.TestCase):
+    def test_credit_card_requires_luhn(self):
+        from privacy import credit_card_matches
+        self.assertEqual(credit_card_matches("a1865146-65-4748-b532"), [])
+        self.assertTrue(credit_card_matches("4111 1111 1111 1111"))
+
+    def test_gui360_conversion_strips_reasoning_and_scales_points(self):
+        import io, json
+        from PIL import Image
+        from import_gui360 import convert_trajectory
+        buf = io.BytesIO()
+        Image.new("RGB", (1040, 736), "white").save(buf, format="PNG")
+        image = {"bytes": buf.getvalue(), "path": "frame.png"}
+        messages = [
+            {"role": "user", "content": [{"type": "image", "index": 0}, {"type": "text", "text": "Open the file"}]},
+            {"role": "assistant", "content": [{"type": "inline_reasoning", "text": "hidden"}, {"type": "action_description", "text": "Open the file"}], "tool_calls": [{"function": {"name": "computer", "arguments": {"actions": [{"action": "click", "coordinate": [520, 368]}]}}}]},
+            {"role": "tool", "content": [{"type": "image", "index": 1}]},
+            {"role": "assistant", "content": [{"type": "text", "text": "Done."}]},
+        ]
+        row = {"images": [image, image], "messages": json.dumps(messages), "metadata": json.dumps({"others": {"id": "unit_test", "resolution": [1040, 736], "os": "windows", "source_id": "test"}})}
+        converted, err = convert_trajectory(row, 0, "unit.parquet")
+        self.assertIsNone(err)
+        self.assertEqual(len(converted["decisions"]), 2)
+        first = converted["decisions"][0]
+        self.assertEqual(first["input"]["observation"]["size_px"], [768, 544])
+        self.assertEqual(first["target"]["point"], [384.0, 271.754])
+        self.assertEqual(converted["decisions"][1]["target"], {"op": "report_result", "result": "done"})
+        self.assertNotIn("hidden", json.dumps(converted, ensure_ascii=False))
