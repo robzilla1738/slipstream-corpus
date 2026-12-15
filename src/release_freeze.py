@@ -64,7 +64,7 @@ def write_root_checksums(release_root):
     for path in sorted((release_root / "training").glob("*")):
         if path.is_file() and path.name != "SHA256SUMS":
             lines.append(hash_file_entry(path, f"training/{path.name}"))
-    for base in ("evaluation", "reports", "provenance"):
+    for base in ("evaluation", "reports", "provenance", "release"):
         root = release_root / base
         if root.exists():
             for path in sorted(p for p in root.rglob("*") if p.is_file()):
@@ -100,7 +100,6 @@ def freeze_release(release_id=None, export_root=None, evaluation_root=None):
                 shutil.copy2(src, dst)
     audit = read_json(REPORTS_ROOT / "audit.json", {}) or {}
     write_release_documents(root / "training", audit, {"out_root": "training"})
-    write_root_checksums(root)
     manifest = {
         "schema_version": "slipstream.frozen_release.v1",
         "release_id": release_id,
@@ -109,12 +108,14 @@ def freeze_release(release_id=None, export_root=None, evaluation_root=None):
         "training_root": "training",
         "evaluation_root": "evaluation",
         "training_sha256sums": sha256_file(root / "training" / "SHA256SUMS"),
-        "root_sha256sums": sha256_file(root / "SHA256SUMS"),
         "evaluation_manifest": sha256_file(root / "evaluation" / "manifest.json") if (root / "evaluation" / "manifest.json").exists() else None,
         "mutable_builder_state_included": False,
         "qwen_target": {"model": "Qwen/Qwen3.5-2B-Base", "revision": "b1485b2fa6dfa1287294f269f5fb618e03d52d7c", "weights_included": False},
     }
     write_json_atomic(root / "release" / "manifest.json", manifest)
+    # Checksums are written after the manifest so release/manifest.json itself
+    # is covered; SHA256SUMS excludes only itself.
+    write_root_checksums(root)
     return {"release_id": release_id, "root": str(root), "manifest": str(root / "release" / "manifest.json")}
 
 
@@ -130,6 +131,7 @@ def audit_frozen_training(root):
     ds = SlipstreamDataset(root)
     result = {"rows": {}, "train": {}, "errors": []}
     decision_ids = set(); dedup_keys = set(); episodes = set(); frames = set()
+    train_dedup_keys = set(); train_episodes = set(); train_frames = set()
     frame_splits = {}; goal_splits = {}
     for split in ds.manifest.get("splits", {}):
         rows = 0; grades = Counter(); origins = Counter(); templates = Counter(); families = Counter()
@@ -145,10 +147,16 @@ def audit_frozen_training(root):
                     result["errors"].append(f"duplicate_dedup_key:{key}")
                 dedup_keys.add(key)
             episodes.add(rec.get("episode_id"))
+            if split == "train":
+                train_episodes.add(rec.get("episode_id"))
+                if key:
+                    train_dedup_keys.add(key)
             obs = rec.get("input", {}).get("observation", {})
             frame = obs.get("image_sha256")
             if frame:
                 frames.add(frame)
+                if split == "train":
+                    train_frames.add(frame)
                 frame_splits[frame] = frame_splits.get(frame, 0) | {"train": 1, "dev": 2, "eval": 4}.get(split, 8)
             goal = " ".join(str(rec.get("input", {}).get("goal", "")).lower().split())
             if goal:
@@ -170,11 +178,11 @@ def audit_frozen_training(root):
     cross_goal = sum(1 for mask in goal_splits.values() if mask & 1 and mask & 6)
     result["train"] = {
         "decisions": total_train,
-        "distinct_dedup_keys": len(dedup_keys),
+        "distinct_dedup_keys": len(train_dedup_keys),
         "grade_a": grade_a,
         "grade_a_ratio_positive": round(grade_a / max(positive, 1), 6),
-        "episodes": len(episodes),
-        "frames": len(frames),
+        "episodes": len(train_episodes),
+        "frames": len(train_frames),
         "origins": train["origins"],
         "effective_workflow_count": effective,
         "top10_template_share": round(sum(n for _t, n in top10) / max(total_train, 1), 6),
