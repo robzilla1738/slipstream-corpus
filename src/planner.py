@@ -48,7 +48,7 @@ FAMILY_CAPS = {
 
 
 def family_counts(conn):
-    rows = conn.execute("SELECT family,grade,COUNT(*) n FROM decisions_index WHERE export_eligible=1 GROUP BY family,grade").fetchall()
+    rows = conn.execute("SELECT family,grade,COUNT(*) n FROM decisions_index WHERE export_eligible=1 AND split='train' GROUP BY family,grade").fetchall()
     counts = {}
     for r in rows:
         counts.setdefault(r["family"] or "unknown", 0)
