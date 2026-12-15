@@ -458,7 +458,12 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
             write_json_atomic(episode_dir / "observations" / f"{obs['frame_id']}.json", obs)
             control_map = {c["key"]: c for c in obs["controls"]}
             if action.get("control") and action["control"] not in control_map:
-                raise RuntimeError(f"missing control {action['control']}")
+                cached_controls = native_ops_controls(obs, task)
+                obs["controls"] = [dict(c) for c in cached_controls]
+                write_json_atomic(episode_dir / "observations" / f"{obs['frame_id']}.json", obs)
+                control_map = {c["key"]: c for c in obs["controls"]}
+                if action["control"] not in control_map:
+                    raise RuntimeError(f"missing control {action['control']}")
             dispatch_start = monotonic_ms()
             if action["op"] == "press_key" and action.get("key") == "tab":
                 ax_focus(control_map[action["control"]]["ax"])
