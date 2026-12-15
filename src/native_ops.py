@@ -1,4 +1,5 @@
 import json
+import os
 import random
 import subprocess
 import time
@@ -396,6 +397,21 @@ def verify_native_ops(task, action, state, events, submission, focused_key=None)
     return {"check": "native_ops_state_v1", "expected": expected, "observed": observed, "step_verified": bool(ok), "invariants": {"fixture_process": True}}
 
 
+def cleanup_nativeops_processes(except_pid=None):
+    try:
+        proc = subprocess.run(["pgrep", "-f", str(APP_BINARY) + " --spec"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+        for token in proc.stdout.decode().split():
+            pid = int(token)
+            if except_pid and pid == except_pid:
+                continue
+            try:
+                os.kill(pid, 15)
+            except ProcessLookupError:
+                pass
+    except Exception:
+        pass
+
+
 def collect_native_ops_episode(workflow, seed, episode_id=None):
     binary = ensure_ops_binary()
     task = generate_native_ops_task(workflow, seed, episode_id)
@@ -412,6 +428,8 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
     write_json_atomic(spec_path, spec)
     started = utc_now(); decisions = []; timings = {"actions": []}; error = None; final_ok = False; proc = None
     try:
+        cleanup_nativeops_processes()
+        time.sleep(0.1)
         proc = subprocess.Popen([str(binary), "--spec", str(spec_path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         deadline = time.time() + 8
         while time.time() < deadline and not (state_dir / "state.json").exists():
@@ -430,7 +448,10 @@ def collect_native_ops_episode(workflow, seed, episode_id=None):
             if action["op"] == "press_key" and action.get("key") == "tab":
                 require_osascript('tell application "System Events" to key code 48', timeout=5)
             elif action.get("control"):
-                ax_click(control_map[action["control"]]["ax"])
+                if action["op"] == "type":
+                    require_osascript('tell application "System Events" to tell process "NativeOps" to set focused of ' + control_map[action["control"]]["ax"] + ' to true', timeout=5)
+                else:
+                    ax_click(control_map[action["control"]]["ax"])
             if action["op"] == "type":
                 ax_type(action["text"])
             time.sleep(0.16)

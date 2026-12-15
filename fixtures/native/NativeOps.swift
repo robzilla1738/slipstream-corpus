@@ -118,10 +118,14 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             focusedKey = first.key
         }
         window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
         if let input = firstTextInput {
             window.makeFirstResponder(input)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                self.window.makeFirstResponder(input)
+                self.writeState()
+            }
         }
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     func controlTextDidBeginEditing(_ obj: Notification) {
