@@ -33,14 +33,20 @@ def _font(size):
     return ImageFont.load_default()
 
 
-def render_marks(image_bytes, controls, source_size, size_px):
-    """Return webp bytes of the frame with labelled ref chips overlaid."""
+def render_marks(image_bytes, controls, source_size, size_px, origin=None):
+    """Return webp bytes of the frame with labelled ref chips overlaid.
+
+    origin: optional (x, y) screen-space origin of the captured image. Native
+    window captures store control boxes in screen-absolute coordinates while
+    the image is window-relative, so the window origin must be subtracted.
+    """
     from PIL import Image, ImageDraw
     img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
     width, height = img.size
     src_w, src_h = (source_size or size_px or [width, height])[:2]
     sx = width / max(src_w, 1)
     sy = height / max(src_h, 1)
+    ox, oy = (origin or (0, 0))
     font_size = max(12, int(round(width / 64)))
     font = _font(font_size)
     draw = ImageDraw.Draw(img, "RGBA")
@@ -50,8 +56,10 @@ def render_marks(image_bytes, controls, source_size, size_px):
         ref = control.get("ref")
         if not box or not ref or len(box) != 4:
             continue
-        x0, y0, x1, y1 = [v * (sx if i % 2 == 0 else sy) for i, v in enumerate(box)]
+        x0, y0, x1, y1 = [(v - (ox if i % 2 == 0 else oy)) * (sx if i % 2 == 0 else sy) for i, v in enumerate(box)]
         if x1 - x0 < 4 or y1 - y0 < 4:
+            continue
+        if x1 < 0 or y1 < 0 or x0 >= width or y0 >= height:
             continue
         chip, outline = PALETTE[index % len(PALETTE)], (200, 0, 0)
         draw.rectangle([x0, y0, x1, y1], outline=(255, 0, 0, 160), width=1)
@@ -132,7 +140,11 @@ def marked_observation_image(obs):
     controls = obs.get("controls") or []
     if not any(c.get("box") and c.get("ref") for c in controls):
         return None
-    data = render_marks(path.read_bytes(), controls, obs.get("source_size_px"), obs.get("size_px"))
+    origin = None
+    bounds = obs.get("capture_window_bounds")
+    if bounds and len(bounds) >= 2:
+        origin = (bounds[0], bounds[1])
+    data = render_marks(path.read_bytes(), controls, obs.get("source_size_px"), obs.get("size_px"), origin=origin)
     blob = content_address_blob(data, ".webp")
     result = {"image": blob["path"], "image_sha256": blob["sha256"], "marks": "set_of_refs.v1"}
     _MARK_CACHE[key] = result

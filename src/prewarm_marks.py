@@ -12,17 +12,25 @@ from pathlib import Path
 
 
 def iter_observations():
+    """Yield observation payloads from canonical episode decisions.
+
+    Observation sidecars are pruned after indexing, so the episode decision
+    records are the durable source of truth.
+    """
     from util import DATA_ROOT
-    for ep in sorted((DATA_ROOT / "episodes").glob("*/*/observations/*.json")):
-        yield ep
+    from util import read_jsonl
+    for ep in sorted((DATA_ROOT / "episodes").glob("*/*/decisions.jsonl")):
+        try:
+            for rec in read_jsonl(ep):
+                obs = (rec.get("input") or {}).get("observation") or {}
+                if obs.get("image") and obs.get("controls"):
+                    yield obs
+        except Exception:
+            continue
 
 
-def render_one(path_str):
+def render_one(obs):
     try:
-        path = Path(path_str)
-        obs = json.loads(path.read_text())
-        if not obs.get("image") or not obs.get("controls"):
-            return 0
         from setmarks import marked_observation_image
         return 1 if marked_observation_image(obs) else 0
     except Exception:
@@ -30,16 +38,16 @@ def render_one(path_str):
 
 
 def prewarm(workers=6, limit=None):
-    paths = [str(p) for p in iter_observations()]
+    obs_list = list(iter_observations())
     if limit:
-        paths = paths[:limit]
+        obs_list = obs_list[:limit]
     started = time.time()
     done = 0
     with Pool(workers) as pool:
-        for n in pool.imap_unordered(render_one, paths, chunksize=16):
+        for n in pool.imap_unordered(render_one, obs_list, chunksize=8):
             done += n
     elapsed = time.time() - started
-    return {"frames_marked": done, "total": len(paths), "seconds": round(elapsed, 1)}
+    return {"frames_marked": done, "total": len(obs_list), "seconds": round(elapsed, 1)}
 
 
 if __name__ == "__main__":
