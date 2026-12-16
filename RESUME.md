@@ -28,6 +28,13 @@ datasets, quality-first. No training. Full spec in v3contract/Slipstream-v3-hand
 - Robert's machine paths inventoried: Slipstream-50K-Training, slipstream-pilot-50k,
   slipstream-release-v2 (the dedup baseline), Slipstream-First-Run, slipstream-corpus-20261215.
 
+## Autonomous watchers active
+- Robert's machine: chain.sh triggers extract_plan+extract_images when 124GB download
+  finishes. Then: transfer images to VM in tar batches (compress first if PIL available),
+  run import_agentnet.py, quality-check, release.
+- VM: m2w_cleanup_watch.sh deletes mind2web artifacts when import finishes.
+- verify_scan enqueued to index m2w episodes.
+
 ## Next actions (priority order)
 1. When AgentNet volumes finish: extract_plan.py + extract_images.py on Robert's machine;
    write import_agentnet.py on VM (pattern: src/import_mind2web.py); transfer only
