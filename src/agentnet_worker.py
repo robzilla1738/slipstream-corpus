@@ -35,6 +35,9 @@ def main():
     for idx, row in enumerate(rows):
         if idx % n != w:
             continue
+        ep_id = f"agentnet-{(row.get('task_id') or 'unknown')[:12]}"
+        if (DATA_ROOT / "episodes" / "public_desktop_agentnet" / ep_id / "decisions.jsonl").exists():
+            continue
         accessed = []
         def tracking_lookup(name, _acc=accessed):
             data = lookup(name)
