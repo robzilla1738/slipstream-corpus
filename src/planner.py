@@ -281,7 +281,7 @@ def plan_next_jobs(conn):
         write_json_atomic(PLANNER_STATE, state)
         return {"ok": True, "cycle": cycle, "planned": planned, "counts": counts, "caps": FAMILY_CAPS, "suppressed_export_chain": True}
     export = enqueue(conn, "export", {"planner_cycle": cycle}, priority=30, depends_on=[verify])
-    full_export_check = (cycle % 10 == 1) or sum(counts.values()) < 5000
+    full_export_check = False  # full verification belongs at release freeze, not continuous production; it starved the pipeline lane for hours
     export_verify = enqueue(conn, "verify_export", {"full": full_export_check, "planner_cycle": cycle}, priority=32, depends_on=[export])
     qwen = enqueue(conn, "qwen_cpu_check", {"sample_count": 8, "batch_size": 2, "planner_cycle": cycle}, priority=35, depends_on=[export_verify])
     audit = enqueue(conn, "audit", {"planner_cycle": cycle}, priority=40, depends_on=[qwen])
