@@ -160,7 +160,9 @@ final class NativeOpsApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             self.refreshFocusedState()
         }
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        if !CommandLine.arguments.contains("--no-activate") {
+            NSApp.activate(ignoringOtherApps: true)
+        }
         if let input = firstTextInput {
             window.makeFirstResponder(input)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {

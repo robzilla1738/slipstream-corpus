@@ -561,7 +561,7 @@ def collect_native_ops_episode(workflow, seed, episode_id=None, proc_name="Nativ
         cleanup_nativeops_processes(proc_name=proc_name)
         time.sleep(0.1)
         run_binary = binary if proc_name == "NativeOps" else (APP_BINARY.parent / proc_name)
-        proc = subprocess.Popen([str(run_binary), "--spec", str(spec_path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        proc = subprocess.Popen([str(run_binary), "--spec", str(spec_path), "--no-activate"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         deadline = time.time() + 8
         while time.time() < deadline and not (state_dir / "state.json").exists():
             time.sleep(0.15)
