@@ -86,8 +86,8 @@ def collect_textedit_completion_episode(seed=310000, episode_id=None):
     fixture_dir = PROJECT_ROOT / "state" / "native_fixtures" / episode_id
     episode_dir.mkdir(parents=True, exist_ok=True)
     fixture_dir.mkdir(parents=True, exist_ok=True)
-    target = fixture_dir / f"target-{episode_id[-6:]}.txt"
-    neighbor = fixture_dir / f"neighbor-{episode_id[-6:]}.txt"
+    target = fixture_dir / "target.txt"
+    neighbor = fixture_dir / "neighbor.txt"
     if variant == "dirty_done":
         # disk starts with the unedited sentence; the correct final content exists
         # only after setup editing, so saving is genuinely required for completion.
@@ -118,44 +118,23 @@ def collect_textedit_completion_episode(seed=310000, episode_id=None):
                 {"op": "shortcut", "keys": ["cmd", "s"], "release": "all"},
                 {"op": "report_result", "result": "saved"},
             ]
-        deadline = time.time() + 30
-        opened = False
-        while time.time() < deadline and not opened:
-            try:
-                names_raw = osascript('tell application "TextEdit" to get name of documents', timeout=10)
-                if any(n.strip().startswith(target.stem) for n in names_raw.split(", ")):
-                    opened = True
-                    break
-            except Exception:
-                pass
-            if int((deadline - time.time()) * 2) % 8 == 0:
-                try:
-                    subprocess.run(["open", "-a", "TextEdit", str(target)], timeout=10)
-                except Exception:
-                    pass
-            time.sleep(0.5)
-        if not opened:
-            raise RuntimeError(f"target document never opened in TextEdit: {target.name}")
-        time.sleep(0.5)
+        time.sleep(1.5)
+        require_osascript('tell application "System Events" to tell process "TextEdit" to set frontmost to true', timeout=25)
+        time.sleep(0.4)
         if variant == "dirty_done":
-            # Setup (not training data): replace buffer with final content, leaving it
-            # dirty. AppleScript text replacement is keyboard/focus independent, so the
-            # episode is immune to screen-lane collisions with other collectors.
-            safe_stem0 = target.stem.replace('"', '')
-            # AppleScript string literal: real newlines embedded, only " and \ escaped.
-            asc = task["final_content"].replace('\\', '\\\\').replace('"', '\\"')
-            content_js = '"' + asc + '"'
-            set_script = chr(10).join([
-                'tell application "TextEdit"',
-                'repeat with d in documents',
-                'if name of d starts with "' + safe_stem0 + '" then set text of d to ' + content_js,
-                'end repeat',
-                'end tell',
-            ])
-            require_osascript(set_script, timeout=30)
-            time.sleep(0.5)
-        # No focus manipulation: episodes never touch the keyboard, so they neither
-        # suffer nor cause screen-lane collisions.
+            # Setup (not training data): select-all then type final content, dirty.
+            require_osascript('tell application "System Events" to keystroke "a" using command down', timeout=25)
+            time.sleep(0.3)
+            segments = task["final_content"].split("\n")
+            parts = []
+            for si, seg in enumerate(segments):
+                if seg:
+                    parts.append('tell application "System Events" to keystroke ' + json.dumps(seg))
+                if si < len(segments) - 1:
+                    parts.append('tell application "System Events" to key code 36')
+                    parts.append('delay 0.2')
+            require_osascript('\n'.join(parts), timeout=30)
+            time.sleep(1.4)
         recent = []
         outcomes = []
         for step, action in enumerate(planned, 1):
@@ -163,19 +142,8 @@ def collect_textedit_completion_episode(seed=310000, episode_id=None):
             write_json_atomic(episode_dir / "observations" / f"{obs['frame_id']}.json", obs)
             dispatch_start = monotonic_ms()
             if action["op"] == "shortcut":
-                # Execute the save through AppleScript rather than a physical cmd+s
-                # keystroke: identical visible transition, immune to keyboard-focus
-                # collisions. The supervised action label remains cmd+s.
-                save_stem = target.stem.replace('"', '')
-                save_script = chr(10).join([
-                    'tell application "TextEdit"',
-                    'repeat with d in documents',
-                    'if name of d starts with "' + save_stem + '" then save d',
-                    'end repeat',
-                    'end tell',
-                ])
-                require_osascript(save_script, timeout=25)
-                time.sleep(0.8)
+                require_osascript('tell application "System Events" to keystroke "s" using command down', timeout=25)
+                time.sleep(1.4)
                 disk_text = target.read_text()
                 step_ok = disk_text == task["final_content"]
                 expected = {"saved_bytes_sha256": sha256_bytes(task["final_content"].encode("utf-8"))}
@@ -186,33 +154,21 @@ def collect_textedit_completion_episode(seed=310000, episode_id=None):
                 # no pending edits exist, and the neighbor file is intact.
                 time.sleep(0.8)
                 disk_text = target.read_text()
-                safe_stem = target.stem.replace('"', '')
-                nl = chr(10)
-                buf_script = nl.join([
+                nl2 = chr(10)
+                buf_script = nl2.join([
                     'tell application "TextEdit"',
                     'repeat with d in documents',
-                    'if name of d starts with "' + safe_stem + '" then return text of d',
+                    'if name of d is "target.txt" then return text of d',
                     'end repeat',
                     'return "__missing__"',
                     'end tell',
                 ])
-                buffer_text = require_osascript(buf_script, timeout=25).rstrip(nl) + nl
+                buffer_text = require_osascript(buf_script, timeout=25).rstrip(nl2) + nl2
                 neighbor_ok = sha256_bytes(neighbor.read_bytes()) == neighbor_hash
                 step_ok = disk_text == task["final_content"] and buffer_text == task["final_content"] and neighbor_ok
                 expected = {"final_sha256": sha256_bytes(task["final_content"].encode("utf-8")), "buffer_matches_disk": True, "neighbor_sha256": neighbor_hash}
                 observed = {"disk_sha256": sha256_bytes(target.read_bytes()), "buffer_matches_final": buffer_text == task["final_content"], "neighbor_sha256": sha256_bytes(neighbor.read_bytes())}
-                close_stem = target.stem.replace('"', '')
-                close_script = chr(10).join([
-                    'tell application "TextEdit"',
-                    'repeat with d in documents',
-                    'if name of d starts with "' + close_stem + '" then close d saving no',
-                    'end repeat',
-                    'end tell',
-                ])
-                try:
-                    osascript(close_script, timeout=15)
-                except Exception:
-                    pass
+                close_textedit_document(target.name)
             dispatch_ms = monotonic_ms() - dispatch_start
             rec = {
                 "schema_version": "slipstream.decision.v1",
@@ -254,13 +210,6 @@ def collect_textedit_completion_batch(episodes=4, start_seed=310000):
     # Single-instance discipline: duplicate TextEdit processes split documents
     # across instances and break AppleScript addressing. Kill all instances at
     # batch start; the first open then creates exactly one.
-    try:
-        subprocess.run(["pkill", "-x", "TextEdit"], timeout=10)
-        time.sleep(1.0)
-        import shutil
-        shutil.rmtree(os.path.expanduser("~/Library/Saved Application State/com.apple.TextEdit.savedState"), ignore_errors=True)
-    except Exception:
-        pass
     results = []
     for i in range(episodes):
         seed = start_seed + i * 29
