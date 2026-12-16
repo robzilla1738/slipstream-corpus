@@ -16,6 +16,7 @@ supervise report_result only when the observation itself carries the evidence:
 """
 
 import json
+import os
 import subprocess
 import time
 import traceback
@@ -200,7 +201,18 @@ def collect_textedit_completion_episode(seed=310000, episode_id=None):
                 step_ok = disk_text == task["final_content"] and buffer_text == task["final_content"] and neighbor_ok
                 expected = {"final_sha256": sha256_bytes(task["final_content"].encode("utf-8")), "buffer_matches_disk": True, "neighbor_sha256": neighbor_hash}
                 observed = {"disk_sha256": sha256_bytes(target.read_bytes()), "buffer_matches_final": buffer_text == task["final_content"], "neighbor_sha256": sha256_bytes(neighbor.read_bytes())}
-                close_textedit_document(target.name)
+                close_stem = target.stem.replace('"', '')
+                close_script = chr(10).join([
+                    'tell application "TextEdit"',
+                    'repeat with d in documents',
+                    'if name of d starts with "' + close_stem + '" then close d saving no',
+                    'end repeat',
+                    'end tell',
+                ])
+                try:
+                    osascript(close_script, timeout=15)
+                except Exception:
+                    pass
             dispatch_ms = monotonic_ms() - dispatch_start
             rec = {
                 "schema_version": "slipstream.decision.v1",
@@ -239,6 +251,16 @@ def collect_textedit_completion_episode(seed=310000, episode_id=None):
 
 
 def collect_textedit_completion_batch(episodes=4, start_seed=310000):
+    # Single-instance discipline: duplicate TextEdit processes split documents
+    # across instances and break AppleScript addressing. Kill all instances at
+    # batch start; the first open then creates exactly one.
+    try:
+        subprocess.run(["pkill", "-x", "TextEdit"], timeout=10)
+        time.sleep(1.0)
+        import shutil
+        shutil.rmtree(os.path.expanduser("~/Library/Saved Application State/com.apple.TextEdit.savedState"), ignore_errors=True)
+    except Exception:
+        pass
     results = []
     for i in range(episodes):
         seed = start_seed + i * 29
