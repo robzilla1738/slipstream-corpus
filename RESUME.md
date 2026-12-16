@@ -51,3 +51,11 @@ NOTE: m2w import parallelized x3 processes (shard ranges 0-3/4-7/8-10). If VM sl
   AppleScript document "name" lookup is flaky (-1728) — iterate documents instead.
 - Completion episodes correct-reject all collisions; pass rate varies 46-75% with load.
 - gui360/webchain excluded per v3 default. OSWorld etc are eval — never train.
+
+## 2026-12-16 agentnet import state
+- AgentNet import IN FLIGHT: 6 parallel workers (run_agentnet_parallel.py / agentnet_worker.py), Darwin-first ordering, paused for disk emergency — RESUME by retransferring webp batches (on Robert machine: ~/slipstream-archive/agentnet/webp/ 221k files + webp-missing/ 14k, batch with batch_needed.sh pattern) then `nohup .venv/bin/python src/run_agentnet_parallel.py 6 &`. ~269 episodes written of ~6500 kept, 3820 decisions indexed export-eligible.
+- Audit-corrected semantics in import_agentnet.py: last_step_correct validates same-step action (proven); redundant dropped entirely; incorrect unsupervised-in-history + recovery_context flag; terminate→report_result; thresholds completed+align9+eff8+vf(good/excellent); dhash dedup vs prior runs (exclude_dhashes.json on VM in /Users/devin/dataxfer/agentnet/).
+- ~100 earliest episodes written with redundant-in-history (pre-fix inconsistency, documented).
+- offload.py pending_media path bug FIXED (media/ prefix) — incr-0001 verified in archive (64,255 files) but deletion only freed 498 stragglers; most already gone. incr-0002 building via /tmp/build_incr2.py.
+- VM disk crisis pattern: production pauses at 2Gi watchdog; staging deleted is ALWAYS retransferable from Robert machine.
+- Supervisor: supervise-forever.sh auto-restart wrapper; pipeline lane limit 2; verify_export killed deliberately (obsolete while running, verify at freeze).
