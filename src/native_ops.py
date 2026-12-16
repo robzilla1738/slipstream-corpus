@@ -329,6 +329,9 @@ def generate_native_ops_task(workflow, seed, episode_id=None):
         else:
             item["initial"] = "WRONG-" + str(seed % 1000) if f["key"] == correction_key else ""
         fields.append(item)
+    # Per-episode field-order shuffle breaks positional shortcuts: layout and fill
+    # order both follow this shuffled spec, while actions stay control-key addressed.
+    rng.shuffle(fields)
     return {"schema_version": "task.native_ops.v1", "episode_id": episode_id, "seed": seed, "workflow": workflow, "family": workflow, "primary_origin": "native_mac", "instruction": ensure_unique_instruction(instruction, workflow, seed), "title": spec_template["title"], "submit_label": spec_template["submit"], "fields": fields, "values": values, "leakage_group": f"{workflow}-seedgroup-{seed % 31}", "split_group": f"{workflow}-seed-{seed % 31}"}
 
 
