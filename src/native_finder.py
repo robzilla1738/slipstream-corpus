@@ -68,7 +68,7 @@ def finder_window_names():
 
 def close_fixture_finder_windows():
     for name in finder_window_names():
-        if name.startswith("finder-"):
+        if name.startswith(("finder-", "finderops-", "inbox-")):
             close_finder_window_name(name)
 
 
