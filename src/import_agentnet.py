@@ -353,8 +353,8 @@ def load_metadata(meta_path):
     return meta
 
 
-def import_agentnet(jsonl_path, image_dir, max_episodes=None, exclude_dhashes=None, meta_path=None):
-    """image_dir: flat directory of extracted images by uuid filename."""
+def import_agentnet(jsonl_path, image_dir, max_episodes=None, exclude_dhashes=None, meta_path=None, system_filter=None):
+    """image_dir: flat directory of extracted images by uuid filename. system_filter e.g. 'Darwin'."""
     metadata = load_metadata(meta_path)
     def lookup(name):
         fp = os.path.join(image_dir, name)
@@ -369,6 +369,8 @@ def import_agentnet(jsonl_path, image_dir, max_episodes=None, exclude_dhashes=No
         if max_episodes and written >= max_episodes:
             break
         row["_meta"] = metadata.get(row.get("task_id")) or {}
+        if system_filter and row["_meta"].get("system") != system_filter:
+            continue
         converted, err = convert_trajectory(row, lookup, exclude_dhashes=exclude_dhashes)
         if err:
             rejected += 1
