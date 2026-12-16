@@ -55,13 +55,15 @@ def pending_media(state, limit_bytes=1_500_000_000):
     conn.close()
     files = []
     for rel, _ in rows:
-        path = EXPORT_MEDIA / rel
+        # export_media ledger rows carry a leading "media/" while shipped keys do not;
+        # normalize to the shipped-key form so dedup and deletion line up
+        norm = rel[len("media/"):] if rel.startswith("media/") else rel
+        path = EXPORT_MEDIA / norm
         if path.exists():
-            files.append(path)
-    for path in files:
+            files.append((norm, path))
+    for rel, path in files:
         if not path.is_file():
             continue
-        rel = str(path.relative_to(EXPORT_MEDIA))
         if rel in shipped:
             continue
         size = path.stat().st_size
