@@ -398,7 +398,7 @@ def cmd_supervise(args):
     log_event(conn, "supervisor_started", {"pid": os.getpid(), "interval": args.interval, "mode": "parallel"})
     processed = 0
     running = {}
-    resource_limits = {"screen": 1, "browser_headless": 2, "ingest": 2, "pipeline": 1, "misc": 1, "native_ax": 3}
+    resource_limits = {"screen": 1, "browser_headless": 2, "ingest": 2, "pipeline": 1, "misc": 1, "native_ax": 1}
     total_limit = 8
     try:
         while not STOP_FILE.exists():
