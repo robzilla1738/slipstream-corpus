@@ -5,6 +5,8 @@ v3 handoff: genuine-app-first corpus, completion recognition, rights-cleared pub
 datasets, quality-first. No training. Full spec in v3contract/Slipstream-v3-handoff.md.
 
 ## In flight right now
+NOTE: m2w import parallelized x3 processes (shard ranges 0-3/4-7/8-10). If VM sleeps mid-import, relaunch the same ranges - episodes overwrite cleanly, only shard re-download cost.
+
 1. AgentNet win_mac extraction ON ROBERT'S MACHINE: 124GB image volumes downloading to
    ~/slipstream-archive/agentnet/images-parts/ (parallel-3, resumable, progress in
    download-progress.log). extract_plan.py + extract_images.py staged. Next when download
