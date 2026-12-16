@@ -220,9 +220,13 @@ def textedit_ax_state():
       end if
     end try
   end repeat
-  try
-    set selected_text to value of attribute "AXSelectedText" of text area 1 of scroll area 1 of front window
-  end try
+  repeat with w in windows
+    if selected_text is "" then
+      try
+        set selected_text to value of attribute "AXSelectedText" of text area 1 of scroll area 1 of w
+      end try
+    end if
+  end repeat
   return {find_open:find_open, find_value:find_value, selected_text:selected_text}
 end tell'''
     out = require_osascript(script, timeout=25).strip()
