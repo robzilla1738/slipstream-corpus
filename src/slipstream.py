@@ -330,6 +330,8 @@ def cmd_run_job(args):
 
 def job_resource_class(job_type, config=None):
     config = config or {}
+    if job_type == "collect_native_ops":
+        return "native_ax"
     if job_type.startswith("collect_native") or job_type.startswith("collect_cross"):
         return "screen"
     if job_type.startswith("collect_web"):
@@ -396,8 +398,8 @@ def cmd_supervise(args):
     log_event(conn, "supervisor_started", {"pid": os.getpid(), "interval": args.interval, "mode": "parallel"})
     processed = 0
     running = {}
-    resource_limits = {"screen": 1, "browser_headless": 2, "ingest": 2, "pipeline": 1, "misc": 1}
-    total_limit = 5
+    resource_limits = {"screen": 1, "browser_headless": 2, "ingest": 2, "pipeline": 1, "misc": 1, "native_ax": 3}
+    total_limit = 8
     try:
         while not STOP_FILE.exists():
             renew_coordinator(conn, lease_seconds=max(90, args.interval * 4), state=machine_state())
