@@ -40,7 +40,7 @@ def window_capture_info(owner):
         if source.exists() and (not helper.exists() or helper.stat().st_mtime < source.stat().st_mtime):
             helper.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(["/usr/bin/swiftc", str(source), "-o", str(helper)], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
-        proc = subprocess.run([str(helper), owner], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+        proc = subprocess.run([str(helper), owner], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=25)
         if proc.returncode == 0:
             parts = proc.stdout.decode().strip().split()
             if len(parts) >= 5:
@@ -75,7 +75,7 @@ def capture_screen(episode_dir, episode_id, step, window_owner=None, ax_owner=No
         cmd = [str(fast), str(x), str(y), str(width), str(height), str(out)]
         if window_owner:
             cmd.append(window_owner)
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=8)
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
         captured = proc.returncode == 0 and out.exists() and out.stat().st_size > 0
     if not captured:
         cmd = ["/usr/sbin/screencapture", "-x"]
@@ -194,7 +194,7 @@ def textedit_ax_state():
   end try
   return {find_open:find_open, find_value:find_value, selected_text:selected_text}
 end tell'''
-    out = require_osascript(script, timeout=5).strip()
+    out = require_osascript(script, timeout=25).strip()
     # AppleScript record output is stable enough for the controlled booleans/text:
     # `find_open:true, find_value:x, selected_text:y`. Text values cannot contain
     # top-level `, find_value:` in this synthetic corpus.
@@ -211,7 +211,7 @@ end tell'''
 
 def close_textedit_document(filename):
     safe = filename.replace('\\', '\\\\').replace('"', '\\"')
-    osascript(f'tell application "TextEdit" to close (every document whose name is "{safe}") saving no', timeout=5)
+    osascript(f'tell application "TextEdit" to close (every document whose name is "{safe}") saving no', timeout=25)
 
 
 def collect_textedit_episode(seed=7000, episode_id=None):
@@ -237,7 +237,7 @@ def collect_textedit_episode(seed=7000, episode_id=None):
         osascript('tell application "Simulator" to quit', timeout=3)
         subprocess.run(["open", "-a", "TextEdit", str(target)], check=True, timeout=10)
         time.sleep(1.5)
-        require_osascript('tell application "System Events" to tell process "TextEdit" to set frontmost to true', timeout=5)
+        require_osascript('tell application "System Events" to tell process "TextEdit" to set frontmost to true', timeout=25)
         time.sleep(0.4)
         planned = [
             {"op": "shortcut", "keys": ["cmd", "f"], "release": "all"},
@@ -255,35 +255,35 @@ def collect_textedit_episode(seed=7000, episode_id=None):
             write_json_atomic(episode_dir / "observations" / f"{obs['frame_id']}.json", obs)
             dispatch_start = monotonic_ms()
             if action["op"] == "shortcut" and action["keys"] == ["cmd", "f"]:
-                require_osascript('tell application "System Events" to keystroke "f" using command down', timeout=5)
+                require_osascript('tell application "System Events" to keystroke "f" using command down', timeout=25)
                 time.sleep(0.45)
                 ax = textedit_ax_state()
                 step_ok = ax["find_open"] is True
                 expected = {"find_open": True}
                 observed = {"find_open": ax["find_open"], "ax": ax}
             elif action["op"] == "type" and action.get("context") == "find_field":
-                require_osascript('tell application "System Events" to keystroke ' + json.dumps(action["text"]), timeout=8)
+                require_osascript('tell application "System Events" to keystroke ' + json.dumps(action["text"]), timeout=30)
                 time.sleep(0.35)
                 ax = textedit_ax_state()
                 step_ok = ax["find_value"] == action["text"]
                 expected = {"find_value": action["text"]}
                 observed = {"find_value": ax["find_value"], "ax": ax}
             elif action["op"] == "batch":
-                require_osascript('tell application "System Events" to key code 36\ndelay 0.35\ntell application "System Events" to key code 53', timeout=8)
+                require_osascript('tell application "System Events" to key code 36\ndelay 0.35\ntell application "System Events" to key code 53', timeout=30)
                 time.sleep(0.45)
                 ax = textedit_ax_state()
                 step_ok = ax["selected_text"] == task["old_sentence"]
                 expected = {"selected_text": task["old_sentence"]}
                 observed = {"selected_text": ax["selected_text"], "ax": ax}
             elif action["op"] == "type" and action.get("context") == "document_selection":
-                require_osascript('tell application "System Events" to keystroke ' + json.dumps(action["text"]), timeout=8)
+                require_osascript('tell application "System Events" to keystroke ' + json.dumps(action["text"]), timeout=30)
                 time.sleep(0.45)
                 observed_text = document_text()
                 step_ok = observed_text == task["expected_content"]
                 expected = {"document_text": task["expected_content"]}
                 observed = {"document_text": observed_text}
             elif action["op"] == "shortcut" and action["keys"] == ["cmd", "s"]:
-                require_osascript('tell application "System Events" to keystroke "s" using command down', timeout=5)
+                require_osascript('tell application "System Events" to keystroke "s" using command down', timeout=25)
                 time.sleep(0.8)
                 disk_text = target.read_text()
                 step_ok = disk_text == task["expected_content"]
