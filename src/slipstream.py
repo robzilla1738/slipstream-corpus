@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import sqlite3
 import os
 import signal
 import subprocess
@@ -390,7 +391,14 @@ def spawn_leased_job(row):
 
 def cmd_supervise(args):
     conn = connect()
-    if not acquire_coordinator(conn, lease_seconds=max(90, args.interval * 4)):
+    acquired = False
+    for _attempt in range(20):
+        try:
+            acquired = acquire_coordinator(conn, lease_seconds=max(90, args.interval * 4))
+            break
+        except sqlite3.OperationalError:
+            time.sleep(3)
+    if not acquired:
         print_json({"ok": False, "error": "another coordinator holds the lease"})
         return 2
     SUPERVISOR_PID.write_text(str(os.getpid()))
@@ -402,7 +410,13 @@ def cmd_supervise(args):
     total_limit = 8
     try:
         while not STOP_FILE.exists():
-            renew_coordinator(conn, lease_seconds=max(90, args.interval * 4), state=machine_state())
+            try:
+                renew_coordinator(conn, lease_seconds=max(90, args.interval * 4), state=machine_state())
+            except sqlite3.OperationalError as exc:
+                # transient ledger contention must never kill the supervisor; retry next iteration
+                log_event(conn, "coordinator_lease_retry", {"error": str(exc)[:200]})
+                time.sleep(min(15, args.interval))
+                continue
             for key, item in list(running.items()):
                 rc = item["process"].poll()
                 if rc is None:
