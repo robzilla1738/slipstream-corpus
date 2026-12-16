@@ -201,14 +201,19 @@ def convert_trajectory(row, image_lookup, exclude_dhashes=None):
         incorrect = v.get("last_step_correct") is False
         redundant = v.get("last_step_redundant") is True
         terminate_action = parse_terminate(code)
-        if incorrect or redundant:
-            # Unsupervised context only: the action really happened, so it belongs in
-            # history, but it is never a training target. The next supervised step
+        if redundant and not incorrect:
+            # Redundant actions change nothing, so dropping them entirely preserves
+            # exact observation coherence — they are noise as both targets and context.
+            continue
+        if incorrect:
+            # Unsupervised context only: the action really happened and the following
+            # observation reflects its error state, so it belongs in history for
+            # coherence, but it is never a training target. The next supervised step
             # is recovery behavior observed in the resulting error state.
             tmp_actions, _ = parse_pyautogui(code, 1000, 800) if "pyautogui" in code else ([], {})
             if tmp_actions:
                 entry = {k: v2 for k, v2 in tmp_actions[0].items() if k in ("op", "text", "key")}
-                entry["unsupervised"] = "incorrect" if incorrect else "redundant"
+                entry["unsupervised"] = "incorrect"
                 recent.append(entry)
             recovery_pending = True
             continue
