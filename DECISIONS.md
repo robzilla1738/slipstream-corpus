@@ -179,3 +179,7 @@ The VM disk (123 GiB) physically cannot hold 1M decisions of frame media
   validation runs per-increment at ship time and must run archive-side for
   final assembly. Shard JSONL, manifests and checksums stay on-VM.
 - state/offload-ledger.json records every shipped file hash and increment.
+
+## 2026-12-15 — Positional-shortcut measurement and native shuffle
+- Measured positional predictability (majority-agreement of target control at each step position across episodes of one family): pre-shuffle native_training_record = 66.7%. NativeOps field order now shuffles per episode (layout and fill order both follow the shuffled spec; actions stay control-key addressed), mirroring the web shuffle fix. Native data predating the shuffle (~25k rows) carries the shortcut; because the native target is 350k of 1M, post-shuffle production will dominate naturally. At final assembly, decide whether pre-shuffle native rows are excluded or honestly documented as a bounded legacy fraction; do not silently mix.
+- The same measurement method applied to controlled web: pre-shuffle 76%, post-shuffle ~50% structural floor (submit/validate/report positions are fixed by design).
