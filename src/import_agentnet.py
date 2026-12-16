@@ -13,6 +13,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from util import DATA_ROOT, PROJECT_ROOT, stable_hash, utc_now, write_bytes_atomic, write_json_atomic
 
 CALL_RE = re.compile(r"pyautogui\.(\w+)\(([^)]*)\)")
 KEYMAP = {
