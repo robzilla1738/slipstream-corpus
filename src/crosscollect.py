@@ -228,29 +228,29 @@ def collect_cross_episode(seed=100000, episode_id=None, workflow="browser_texted
             dispatch_start = monotonic_ms()
             if action["op"] == "focus_window":
                 require_osascript('tell application "TextEdit" to activate', timeout=25)
-                ok = until_true(lambda: frontmost_process("TextEdit"), timeout=1.0)
+                ok = until_true(lambda: frontmost_process("TextEdit"), timeout=2.5)
                 step_ok = ok; expected = {"frontmost": "TextEdit"}; observed = {"frontmost": "TextEdit" if ok else "other"}
             elif action["op"] == "shortcut" and action["keys"] == ["cmd", "f"]:
                 require_osascript('tell application "System Events" to keystroke "f" using command down', timeout=25)
-                until_true(lambda: textedit_ax_state().get("find_open") is True, timeout=1.0)
+                until_true(lambda: textedit_ax_state().get("find_open") is True, timeout=2.5)
                 ax = textedit_ax_state(); step_ok = ax["find_open"] is True
                 expected = {"find_open": True}; observed = {"find_open": ax["find_open"], "ax": ax}
             elif action["op"] == "type" and action.get("context") == "find_field":
                 require_osascript('tell application "System Events" to keystroke ' + json.dumps(action["text"]), timeout=30)
                 edit = task["edits"][action.get("edit_index", 0)]
-                until_true(lambda: textedit_ax_state().get("find_value") == edit["find_text"], timeout=1.0)
+                until_true(lambda: textedit_ax_state().get("find_value") == edit["find_text"], timeout=2.5)
                 ax = textedit_ax_state(); step_ok = ax["find_value"] == edit["find_text"]
                 expected = {"find_value": edit["find_text"]}; observed = {"find_value": ax["find_value"], "ax": ax}
             elif action["op"] == "batch":
                 require_osascript('tell application "System Events" to key code 36\ndelay 0.3\ntell application "System Events" to key code 53', timeout=30)
                 edit = task["edits"][action.get("edit_index", 0)]
-                until_true(lambda: textedit_ax_state().get("selected_text") == edit["find_text"], timeout=1.0)
+                until_true(lambda: textedit_ax_state().get("selected_text") == edit["find_text"], timeout=2.5)
                 ax = textedit_ax_state(); step_ok = ax["selected_text"] == edit["find_text"]
                 expected = {"selected_text": edit["find_text"]}; observed = {"selected_text": ax["selected_text"], "ax": ax}
             elif action["op"] == "type" and action.get("context") == "document_selection":
                 require_osascript('tell application "System Events" to keystroke ' + json.dumps(action["text"]), timeout=30)
                 edit = task["edits"][action.get("edit_index", 0)]
-                until_true(lambda: document_text() == edit["expected_after"], timeout=1.0)
+                until_true(lambda: document_text() == edit["expected_after"], timeout=2.5)
                 text = document_text(); step_ok = text == edit["expected_after"]
                 expected = {"document_text": edit["expected_after"]}; observed = {"document_text": text}
             elif action["op"] == "shortcut" and action["keys"] == ["cmd", "s"]:
