@@ -228,7 +228,7 @@ def execute_job(conn, row):
         return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
     if job_type == "collect_native_ops":
         native_ops = fresh_module("native_ops")
-        result = native_ops.collect_native_ops_batch(workflow=config.get("workflow"), episodes=int(config.get("episodes", 3)), start_seed=int(config.get("start_seed", 500000)))
+        result = native_ops.collect_native_ops_batch(workflow=config.get("workflow"), episodes=int(config.get("episodes", 3)), start_seed=int(config.get("start_seed", 500000)), workers=int(config.get("workers", 5)))
         if result["accepted_decisions"] <= 0:
             raise RuntimeError(f"native ops collection produced no accepted decisions: {result}")
         return result, {"episodes": result["ok_episodes"], "accepted_decisions": result["accepted_decisions"]}, {}
