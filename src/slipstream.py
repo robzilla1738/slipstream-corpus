@@ -2,6 +2,7 @@
 import argparse
 import json
 import sqlite3
+import shutil
 import os
 import signal
 import subprocess
@@ -455,7 +456,18 @@ def cmd_supervise(args):
             while len(running) < total_limit:
                 if (PROJECT_ROOT / "state" / "PAUSE").exists():
                     break
+                # disk watchdog: never start frame-writing collectors when free space is low;
+                # pipeline/export jobs continue because offload is the path back to free space
+                try:
+                    free_bytes = shutil.disk_usage(str(PROJECT_ROOT)).free
+                except Exception:
+                    free_bytes = 1 << 40
+                disk_low = free_bytes < 2 * (1024 ** 3)
                 candidates = runnable_jobs(conn)
+                if disk_low:
+                    candidates = [c for c in candidates if not c["job_type"].startswith("collect_")]
+
+
                 chosen = None
                 active_types = {row["job_type"] for row in conn.execute("SELECT DISTINCT job_type FROM jobs WHERE status IN ('leased','running')").fetchall()}
                 screen_choice = select_screen_candidate(conn, candidates)
