@@ -31,6 +31,9 @@ FAMILY_CAPS = {
     "public_desktop_gui360_grounding": 40000,
     "native_mac_textedit_documents": 60000,
     "native_finder_file_rename": 30000,
+    "native_finder_file_duplicate": 20000,
+    "native_finder_folder_create": 20000,
+    "native_finder_file_move_into": 20000,
     "native_mac_workbench_work_order": 50000,
     "native_maintenance_window": 20000,
     "native_inventory_adjustment": 20000,
@@ -112,7 +115,7 @@ def plan_next_jobs(conn):
     gui360_n = counts.get("public_desktop_gui360_use", 0)
     grounding_n = counts.get("public_desktop_gui360_grounding", 0)
     native_n = counts.get("native_mac_textedit_documents", 0)
-    finder_n = counts.get("native_finder_file_rename", 0)
+    finder_n = sum(counts.get(f, 0) for f in ("native_finder_file_rename", "native_finder_file_duplicate", "native_finder_folder_create", "native_finder_file_move_into"))
     cross_n = counts.get("cross_app_browser_textedit_handoff", 0)
     workbench_n = counts.get("native_mac_workbench_work_order", 0)
 
@@ -197,7 +200,7 @@ def plan_next_jobs(conn):
         planned.append({"job_type": "collect_native_textedit", "job_key": key, "episodes": episodes, "start_seed": native_seed})
         deps.append(key)
         native_seed += episodes * 31 + 1000
-    if native_open and cycle % 3 == 1 and finder_n < FAMILY_CAPS["native_finder_file_rename"] and not has_open_job("collect_native_finder"):
+    if native_open and cycle % 3 == 1 and finder_n < 30000 and not has_open_job("collect_native_finder"):
         episodes = 8
         key = enqueue(conn, "collect_native_finder", {"episodes": episodes, "start_seed": finder_seed, "planner_cycle": cycle}, priority=14)
         planned.append({"job_type": "collect_native_finder", "job_key": key, "episodes": episodes, "start_seed": finder_seed})
