@@ -433,6 +433,8 @@ def cmd_supervise(args):
                 break
 
             while len(running) < total_limit:
+                if (PROJECT_ROOT / "state" / "PAUSE").exists():
+                    break
                 candidates = runnable_jobs(conn)
                 chosen = None
                 active_types = {row["job_type"] for row in conn.execute("SELECT DISTINCT job_type FROM jobs WHERE status IN ('leased','running')").fetchall()}
