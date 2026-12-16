@@ -196,6 +196,8 @@ def collect_cross_episode(seed=100000, episode_id=None, workflow="browser_texted
     started = utc_now(); decisions = []; timings = {"actions": []}; error = None; final_ok = False
     context = None
     try:
+        osascript('tell application "TextEdit" to close every document saving no', timeout=25)
+        time.sleep(0.4)
         subprocess.run(["open", "-a", "TextEdit", str(target)], check=True, timeout=10)
         until_true(lambda: frontmost_process("TextEdit"), timeout=1.2) or time.sleep(0.2)
         try:

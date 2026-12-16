@@ -204,18 +204,24 @@ def document_text():
 
 
 def textedit_ax_state():
+    # Scan every window: episodes share the TextEdit process, and the find bar may
+    # belong to any of them; reading only window 1 mis-detects when windows pile up.
     script = '''tell application "System Events" to tell process "TextEdit"
   set find_open to false
   set find_value to ""
   set selected_text to ""
+  repeat with w in windows
+    try
+      if exists button "Done" of scroll area 1 of w then
+        set find_open to true
+        try
+          set find_value to value of text field 1 of scroll area 1 of w
+        end try
+      end if
+    end try
+  end repeat
   try
-    set find_open to exists button "Done" of scroll area 1 of window 1
-  end try
-  try
-    set find_value to value of text field 1 of scroll area 1 of window 1
-  end try
-  try
-    set selected_text to value of attribute "AXSelectedText" of text area 1 of scroll area 1 of window 1
+    set selected_text to value of attribute "AXSelectedText" of text area 1 of scroll area 1 of front window
   end try
   return {find_open:find_open, find_value:find_value, selected_text:selected_text}
 end tell'''
@@ -260,6 +266,8 @@ def collect_textedit_episode(seed=7000, episode_id=None):
     try:
         # Keep synthetic target foregrounded and remove unrelated simulator interference known to exist on fresh VMs.
         osascript('tell application "Simulator" to quit', timeout=3)
+        osascript('tell application "TextEdit" to close every document saving no', timeout=25)
+        time.sleep(0.4)
         subprocess.run(["open", "-a", "TextEdit", str(target)], check=True, timeout=10)
         time.sleep(1.5)
         require_osascript('tell application "System Events" to tell process "TextEdit" to set frontmost to true', timeout=25)
