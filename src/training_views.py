@@ -245,17 +245,37 @@ def write_training_view_shards(out_root, split, canonical_shard_name, records):
 
 
 def ensure_view_exports(out_root, export_shards):
-    """Backfill view shards for immutable canonical shards that predate views."""
+    """Backfill missing view shards without rewriting ones already exported.
+
+    Vision and sequence rows depend on the marks cache, so rewriting an
+    existing shard can change its bytes and invalidate its SHA256SUMS entry.
+    Only genuinely missing view files are written; a view that produced zero
+    rows is recorded in a sentinel so it is not regenerated forever.
+    """
     out_root = Path(out_root)
     written = []
     for shard in export_shards:
         split = shard["split"]; canonical = shard["shard_file"]
         stem = canonical.replace(".jsonl.gz", "").replace(".jsonl", "")
-        expected = [out_root / "sft" / view / split / f"{stem}.jsonl.gz" for view in VIEW_NAMES]
-        if all(path.exists() for path in expected):
-            continue
-        records = list(read_jsonl(out_root / canonical))
-        written.extend(write_training_view_shards(out_root, split, canonical.split("/", 1)[-1], records))
+        records = None
+        for view in VIEW_NAMES:
+            path = out_root / "sft" / view / split / f"{stem}.jsonl.gz"
+            sentinel = out_root / "sft" / view / split / f"{stem}.empty"
+            if path.exists() or sentinel.exists():
+                continue
+            if records is None:
+                records = list(read_jsonl(out_root / canonical))
+            rows = rows_for_view(records, view)
+            if not rows:
+                sentinel.parent.mkdir(parents=True, exist_ok=True)
+                sentinel.write_text("no rows for this view\n")
+                continue
+            data = gz_bytes(rows)
+            write_bytes_atomic(path, data)
+            media_refs = sorted({row["image"] for row in rows if row.get("image")})
+            meta = {"view": view, "split": split, "file": str(path.relative_to(out_root)), "rows": len(rows), "sha256": sha256_bytes(data), "canonical_shard": canonical.split("/", 1)[-1], "media_refs": media_refs}
+            write_json_atomic(out_root / (str(path.relative_to(out_root)) + ".meta.json"), meta)
+            written.append(meta)
     return written
 
 
