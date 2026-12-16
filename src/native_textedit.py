@@ -146,8 +146,7 @@ def generate_textedit_task(seed: int, episode_id=None):
     episode_id = episode_id or f"textedit-{seed:08x}"
     topics = ["panel schedule", "pipe layout", "duct package", "beam detail", "pour sequence", "fixture matrix"]
     topic = topics[seed % len(topics)]
-    old = f"The {topic} remains marked for revision {seed % 20 + 1}."
-    new = f"The {topic} is confirmed at revision {seed % 20 + 1}."
+    task_type = ["rewrite", "insert_after", "word_change"][seed % 3]
     before = [
         f"Synthetic coordination note {seed}-A.",
         f"Do not alter the surrounding alpha line {seed}.",
@@ -156,15 +155,41 @@ def generate_textedit_task(seed: int, episode_id=None):
         f"Do not alter the surrounding omega line {seed}.",
         f"End of synthetic note {seed}.",
     ]
-    content = "\n".join(before + [old] + after) + "\n"
-    expected = "\n".join(before + [new] + after) + "\n"
+    if task_type == "insert_after":
+        marker = f"The {topic} remains marked for revision {seed % 20 + 1}."
+        insertion = f"Inspection for the {topic} completed on shift {(seed % 3) + 1}."
+        old = marker
+        new = marker + "\n" + insertion
+        content = "\n".join(before + [marker] + after) + "\n"
+        expected = "\n".join(before + [marker, insertion] + after) + "\n"
+        instruction = f"In the synthetic note, insert a new line immediately after the sentence about the {topic}: \"{insertion[:-1]}\" — save the document, and leave every other sentence unchanged. Synthetic note bundle {seed}."
+    elif task_type == "word_change":
+        status_words = ["pending", "queued", "flagged", "deferred", "held", "open"]
+        word = status_words[seed % len(status_words)]
+        old = f"The {topic} remains {word} for revision {seed % 20 + 1}."
+        new = old.replace(word, "confirmed")
+        # find/replace targets only the single status word, not the whole sentence
+        old = word
+        new = "confirmed"
+        full_old = f"The {topic} remains {word} for revision {seed % 20 + 1}."
+        full_new = full_old.replace(word, "confirmed")
+        content = "\n".join(before + [full_old] + after) + "\n"
+        expected = "\n".join(before + [full_new] + after) + "\n"
+        instruction = f"In the synthetic note, change the word \"{word}\" in the sentence about the {topic} to \"confirmed\", save the document, and leave every other word unchanged. Synthetic note bundle {seed}."
+    else:
+        old = f"The {topic} remains marked for revision {seed % 20 + 1}."
+        new = f"The {topic} is confirmed at revision {seed % 20 + 1}."
+        content = "\n".join(before + [old] + after) + "\n"
+        expected = "\n".join(before + [new] + after) + "\n"
+        instruction = f"Change the sentence about the {topic} so it says it is confirmed, save the document, and leave every other sentence unchanged. Synthetic note bundle {seed}."
     return {
         "schema_version": "task.native_textedit.v1",
         "episode_id": episode_id,
         "seed": seed,
         "family": "native_mac_textedit_documents",
         "primary_origin": "native_mac",
-        "instruction": f"Change the sentence about the {topic} so it says it is confirmed, save the document, and leave every other sentence unchanged. Synthetic note bundle {seed}.",
+        "instruction": instruction,
+        "task_type": task_type,
         "old_sentence": old,
         "new_sentence": new,
         "initial_content": content,
@@ -276,7 +301,16 @@ def collect_textedit_episode(seed=7000, episode_id=None):
                 expected = {"selected_text": task["old_sentence"]}
                 observed = {"selected_text": ax["selected_text"], "ax": ax}
             elif action["op"] == "type" and action.get("context") == "document_selection":
-                require_osascript('tell application "System Events" to keystroke ' + json.dumps(action["text"]), timeout=30)
+                segments = action["text"].split("\n")
+                parts = []
+                for si, seg in enumerate(segments):
+                    if seg:
+                        parts.append('tell application "System Events" to keystroke ' + json.dumps(seg))
+                    if si < len(segments) - 1:
+                        parts.append('tell application "System Events" to key code 36')
+                    if si < len(segments) - 1:
+                        parts.append('delay 0.2')
+                require_osascript('\n'.join(parts) if parts else 'tell application "System Events" to keystroke ' + json.dumps(action["text"]), timeout=30)
                 time.sleep(0.45)
                 observed_text = document_text()
                 step_ok = observed_text == task["expected_content"]
