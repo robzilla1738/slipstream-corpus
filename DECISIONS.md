@@ -159,3 +159,23 @@ assignment was purely hash-per-group, so newly generated duplicates of existing
 content could land in a different split. Fix: split stickiness at index time — a
 record whose frame_hash or goal_hash already exists inherits that split. Legacy
 conflicts resolve through one final holdout move; new conflicts cannot arise.
+
+## 2026-12-15 — Continuous storage offload architecture (1M scale march)
+
+The VM disk (123 GiB) physically cannot hold 1M decisions of frame media
+(~37 KiB/decision average → 40-60 GiB total). Decision: the user's machine
+(767+ GiB free) becomes the permanent media archive at
+`/Users/rcourson/slipstream-archive/`; the VM is the producer and staging area.
+
+- Export media are content-addressed and immutable, so increments merge
+  collision-free on the archive machine.
+- Every increment is hash-verified file-by-file on the archive machine BEFORE
+  any VM-side deletion. Deletion removes both hardlink entries
+  (`data/blobs/…` and `data/exports/current/media/blobs/…`).
+- Episode JSONL records stay on-VM (small, textual); their frame references
+  may dangle on-VM after offload, but the frames themselves are preserved in
+  the archive — no evidence is lost, only relocated.
+- Consequence: the on-VM export becomes media-incomplete over time. Release
+  validation runs per-increment at ship time and must run archive-side for
+  final assembly. Shard JSONL, manifests and checksums stay on-VM.
+- state/offload-ledger.json records every shipped file hash and increment.
