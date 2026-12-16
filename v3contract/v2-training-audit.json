@@ -1,0 +1,55 @@
+{
+  "recipe": "first",
+  "pools": [
+    "core",
+    "supplement"
+  ],
+  "decisions": 105583,
+  "ops": {
+    "click": 39233,
+    "type": 32481,
+    "select": 11544,
+    "report_result": 9923,
+    "observe": 36,
+    "focus_window": 578,
+    "shortcut": 2446,
+    "batch": 1673,
+    "press_key": 2069,
+    "replace_text": 517,
+    "double_click": 54,
+    "secondary_click": 13,
+    "locate": 5016
+  },
+  "report_result": {
+    "submitted": 8652,
+    "approved": 163,
+    "exported": 317,
+    "saved": 773,
+    "renamed_closed": 18
+  },
+  "preceding_label_or_op": {
+    "Confirm submission": 8652,
+    "Confirm approval": 163,
+    "Export CSV": 317,
+    "shortcut": 791
+  },
+  "submitted_previous_actions": [
+    {
+      "op": "click",
+      "label": "Confirm submission",
+      "count": 8652
+    }
+  ],
+  "locate_sizes": {
+    "1280x720": 1189,
+    "1280x827": 1003,
+    "1280x828": 993,
+    "1280x832": 927,
+    "1280x831": 904
+  },
+  "source_decisions": {
+    "generated_fixtures": 99872,
+    "Chengheng/Webintosh": 5016,
+    "xlangai/AgentNet": 695
+  }
+}
