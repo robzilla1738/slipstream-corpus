@@ -264,6 +264,8 @@ def import_agentnet(jsonl_path, image_dir, max_episodes=None):
     """image_dir: flat directory of extracted images by uuid filename."""
     def lookup(name):
         fp = os.path.join(image_dir, name)
+        if not os.path.exists(fp):
+            fp = os.path.join(image_dir, os.path.splitext(name)[0] + ".webp")
         if os.path.exists(fp):
             with open(fp, "rb") as f:
                 return f.read()
