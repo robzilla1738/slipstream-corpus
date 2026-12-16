@@ -196,7 +196,7 @@ def collect_cross_episode(seed=100000, episode_id=None, workflow="browser_texted
     started = utc_now(); decisions = []; timings = {"actions": []}; error = None; final_ok = False
     context = None
     try:
-        osascript('tell application "TextEdit" to close every document saving no', timeout=25)
+        osascript('tell application "TextEdit"' + chr(10) + 'repeat with d in documents' + chr(10) + 'set n to name of d' + chr(10) + 'if n is "target.txt" or n is "neighbor.txt" or n is "handoff.txt" or n starts with "textedit-" then close d saving no' + chr(10) + 'end if' + chr(10) + 'end repeat' + chr(10) + 'end tell', timeout=25)
         time.sleep(0.4)
         subprocess.run(["open", "-a", "TextEdit", str(target)], check=True, timeout=10)
         until_true(lambda: frontmost_process("TextEdit"), timeout=1.2) or time.sleep(0.2)

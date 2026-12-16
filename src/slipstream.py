@@ -221,6 +221,12 @@ def execute_job(conn, row):
         if result.get("accepted_decisions", 0) <= 0:
             raise RuntimeError(f"native Finder collection batch failed: {result}")
         return result, {"accepted_decisions": result.get("accepted_decisions", 0)}, {}
+    if job_type == "collect_textedit_completion":
+        completion_collect = fresh_module("completion_collect")
+        result = completion_collect.collect_textedit_completion_batch(episodes=int(config.get("episodes", 4)), start_seed=int(config.get("start_seed", 310000)))
+        if result.get("accepted_decisions", 0) <= 0:
+            raise RuntimeError(f"textedit completion batch failed: {result}")
+        return result, {"accepted_decisions": result.get("accepted_decisions", 0)}, {}
     if job_type == "collect_native_workbench":
         native_workbench = fresh_module("native_workbench")
         result = native_workbench.collect_workbench_batch(episodes=int(config.get("episodes", 4)), start_seed=int(config.get("start_seed", 150000)))
@@ -333,7 +339,7 @@ def job_resource_class(job_type, config=None):
     config = config or {}
     if job_type == "collect_native_ops":
         return "native_ax"
-    if job_type.startswith("collect_native") or job_type.startswith("collect_cross"):
+    if job_type.startswith("collect_native") or job_type.startswith("collect_cross") or job_type == "collect_textedit_completion":
         return "screen"
     if job_type.startswith("collect_web"):
         return "browser_headless" if config.get("headless") is True else "screen"
@@ -365,7 +371,7 @@ def select_screen_candidate(conn, candidates):
     if not cross:
         return native[0]
     recent = conn.execute(
-        """SELECT job_type FROM jobs WHERE job_type IN ('collect_cross_handoff','collect_native_ops','collect_native_textedit','collect_native_finder','collect_native_workbench')
+        """SELECT job_type FROM jobs WHERE job_type IN ('collect_cross_handoff','collect_native_ops','collect_native_textedit','collect_native_finder','collect_native_workbench','collect_textedit_completion')
            AND status IN ('running','leased','complete') ORDER BY updated_at DESC LIMIT 2"""
     ).fetchall()
     recent_cross = sum(1 for r in recent if screen_lane_category(r["job_type"]) == "cross_app")

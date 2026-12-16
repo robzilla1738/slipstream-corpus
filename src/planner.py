@@ -32,6 +32,7 @@ FAMILY_CAPS = {
     "public_desktop_gui360_use": 100000,
     "public_desktop_gui360_grounding": 40000,
     "native_mac_textedit_documents": 60000,
+    "native_mac_textedit_completion": 40000,
     "native_finder_file_rename": 30000,
     "native_finder_file_duplicate": 20000,
     "native_finder_folder_create": 20000,
@@ -202,6 +203,14 @@ def plan_next_jobs(conn):
         planned.append({"job_type": "collect_native_textedit", "job_key": key, "episodes": episodes, "start_seed": native_seed})
         deps.append(key)
         native_seed += episodes * 31 + 1000
+    completion_seed = int(state.get("next_completion_seed", 310000))
+    completion_n = counts.get("native_mac_textedit_completion", 0)
+    if native_open and completion_n < FAMILY_CAPS["native_mac_textedit_completion"] and not has_open_job("collect_textedit_completion"):
+        episodes = 12
+        key = enqueue(conn, "collect_textedit_completion", {"episodes": episodes, "start_seed": completion_seed, "planner_cycle": cycle}, priority=13)
+        planned.append({"job_type": "collect_textedit_completion", "job_key": key, "episodes": episodes, "start_seed": completion_seed})
+        deps.append(key)
+        state["next_completion_seed"] = completion_seed + episodes * 29 + 1000
     if native_open and cycle % 3 == 1 and finder_n < 30000 and not has_open_job("collect_native_finder"):
         episodes = 8
         key = enqueue(conn, "collect_native_finder", {"episodes": episodes, "start_seed": finder_seed, "planner_cycle": cycle}, priority=14)
