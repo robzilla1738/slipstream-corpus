@@ -34,17 +34,23 @@ def save_state(state):
 
 
 def pending_media(state, limit_bytes=1_500_000_000):
-    """Export media files present on VM and not yet shipped, oldest first."""
+    """Export media files present on VM and not yet shipped, oldest first.
+
+    Uses the export_media ledger instead of a filesystem scan: hundreds of
+    thousands of stat calls are too slow under collection load.
+    """
+    import sqlite3
     shipped = state["shipped"]
     out = []
     total = 0
+    conn = sqlite3.connect(str(PROJECT_ROOT / "state" / "ledger.sqlite3"), timeout=20)
+    rows = conn.execute("SELECT file,exported_at FROM export_media ORDER BY exported_at").fetchall()
+    conn.close()
     files = []
-    for sub in sorted(EXPORT_MEDIA.glob("blobs/*/*")):
-        files.append(sub)
-    ext = EXPORT_MEDIA / "external"
-    if ext.exists():
-        files.extend(sorted(ext.glob("*")))
-    files.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0)
+    for rel, _ in rows:
+        path = EXPORT_MEDIA / rel
+        if path.exists():
+            files.append(path)
     for path in files:
         if not path.is_file():
             continue
