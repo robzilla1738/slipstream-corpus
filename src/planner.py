@@ -9,6 +9,8 @@ PLANNER_STATE = PROJECT_ROOT / "state" / "planner.json"
 # Conservative pre-release caps prevent one template from dominating while the
 # remaining fixture families are still being built. These are planner limits,
 # not quality exemptions.
+FIXTURE_FORM_GENERATORS_FROZEN = True  # v3: fixtures only for rare/risky states; genuine-app majority
+
 FAMILY_CAPS = {
     "controlled_web_project_register": 6000,
     "controlled_web_change_order_form": 8000,
@@ -121,19 +123,19 @@ def plan_next_jobs(conn):
 
     # Milestone-paced batches: large enough to amortize verification/export,
     # small enough that failures and audits remain inspectable.
-    if controlled_open and reg_n < FAMILY_CAPS["controlled_web_project_register"] and not has_open_job("collect_web"):
+    if not FIXTURE_FORM_GENERATORS_FROZEN and controlled_open and reg_n < FAMILY_CAPS["controlled_web_project_register"] and not has_open_job("collect_web"):
         episodes = 100
         key = enqueue(conn, "collect_web", {"episodes": episodes, "start_seed": web_seed, "headless": True, "workers": 4, "planner_cycle": cycle}, priority=10)
         planned.append({"job_type": "collect_web", "job_key": key, "episodes": episodes, "start_seed": web_seed})
         deps.append(key)
         web_seed += episodes * 17 + 1000
-    if controlled_open and form_n < FAMILY_CAPS["controlled_web_change_order_form"] and not has_open_job("collect_web_form"):
+    if not FIXTURE_FORM_GENERATORS_FROZEN and controlled_open and form_n < FAMILY_CAPS["controlled_web_change_order_form"] and not has_open_job("collect_web_form"):
         episodes = 75
         key = enqueue(conn, "collect_web_form", {"episodes": episodes, "start_seed": form_seed, "headless": True, "workers": 4, "planner_cycle": cycle}, priority=11)
         planned.append({"job_type": "collect_web_form", "job_key": key, "episodes": episodes, "start_seed": form_seed})
         deps.append(key)
         form_seed += episodes * 29 + 1000
-    if controlled_open and grid_n < FAMILY_CAPS["controlled_web_rfi_grid"] and not has_open_job("collect_web_grid"):
+    if not FIXTURE_FORM_GENERATORS_FROZEN and controlled_open and grid_n < FAMILY_CAPS["controlled_web_rfi_grid"] and not has_open_job("collect_web_grid"):
         episodes = 60
         key = enqueue(conn, "collect_web_grid", {"episodes": episodes, "start_seed": grid_seed, "headless": True, "workers": 4, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "collect_web_grid", "job_key": key, "episodes": episodes, "start_seed": grid_seed})
@@ -151,7 +153,7 @@ def plan_next_jobs(conn):
         planned.append({"job_type": "collect_web_interruption", "job_key": key, "episodes": episodes, "start_seed": interruption_seed})
         deps.append(key)
         interruption_seed += episodes * 41 + 1000
-    if controlled_open and invoice_n < FAMILY_CAPS["controlled_web_invoice_approval"] and not has_open_job("collect_web_invoice"):
+    if not FIXTURE_FORM_GENERATORS_FROZEN and controlled_open and invoice_n < FAMILY_CAPS["controlled_web_invoice_approval"] and not has_open_job("collect_web_invoice"):
         episodes = 50
         key = enqueue(conn, "collect_web_invoice", {"episodes": episodes, "start_seed": invoice_seed, "headless": True, "workers": 4, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "collect_web_invoice", "job_key": key, "episodes": episodes, "start_seed": invoice_seed})
@@ -164,7 +166,7 @@ def plan_next_jobs(conn):
         ops_workflows = []
     for index, workflow in enumerate(ops_workflows):
         family = "controlled_web_" + workflow
-        if not controlled_open or counts.get(family, 0) >= FAMILY_CAPS.get(family, 12000) or has_open_job("collect_web_ops", workflow):
+        if FIXTURE_FORM_GENERATORS_FROZEN or not controlled_open or counts.get(family, 0) >= FAMILY_CAPS.get(family, 12000) or has_open_job("collect_web_ops", workflow):
             continue
         episodes = 20
         start_seed = int(ops_seeds.get(workflow, 300000 + index * 100000))
@@ -172,11 +174,11 @@ def plan_next_jobs(conn):
         planned.append({"job_type": "collect_web_ops", "workflow": workflow, "job_key": key, "episodes": episodes, "start_seed": start_seed})
         deps.append(key)
         ops_seeds[workflow] = start_seed + episodes * 43 + 1000
-    if public_web_open and public_n < FAMILY_CAPS["public_web_trace"] and not has_open_job("ingest_webchain"):
+    if False and public_web_open and public_n < FAMILY_CAPS["public_web_trace"] and not has_open_job("ingest_webchain"):
         key = enqueue(conn, "ingest_webchain", {"max_windows": 20, "max_decisions": 100, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "ingest_webchain", "job_key": key, "max_decisions": 100})
         deps.append(key)
-    if not web_only and gui360_n < FAMILY_CAPS["public_desktop_gui360_use"] and not has_open_job("ingest_gui360"):
+    if False and not web_only and gui360_n < FAMILY_CAPS["public_desktop_gui360_use"] and not has_open_job("ingest_gui360"):
         key = enqueue(conn, "ingest_gui360", {"shard_count": 4, "workers": 4, "planner_cycle": cycle}, priority=12)
         planned.append({"job_type": "ingest_gui360", "job_key": key, "shard_count": 4})
         deps.append(key)
