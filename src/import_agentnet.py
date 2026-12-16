@@ -371,7 +371,13 @@ def import_agentnet(jsonl_path, image_dir, max_episodes=None, exclude_dhashes=No
         row["_meta"] = metadata.get(row.get("task_id")) or {}
         if system_filter and row["_meta"].get("system") != system_filter:
             continue
-        converted, err = convert_trajectory(row, lookup, exclude_dhashes=exclude_dhashes)
+        accessed = []
+        def tracking_lookup(name, _base=lookup, _acc=accessed):
+            data = _base(name)
+            if data:
+                _acc.append(name)
+            return data
+        converted, err = convert_trajectory(row, tracking_lookup, exclude_dhashes=exclude_dhashes)
         if err:
             rejected += 1
             continue
@@ -381,6 +387,14 @@ def import_agentnet(jsonl_path, image_dir, max_episodes=None, exclude_dhashes=No
         write_bytes_atomic(episode_dir / "decisions.jsonl", "".join(json.dumps(r, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n" for r in converted["decisions"]).encode())
         write_json_atomic(episode_dir / "episode.json", converted["summary"])
         written += 1
+        # staging cleanup: blob bytes now live in the content-addressed store,
+        # so the staged transfer copies are redundant the moment the episode lands
+        for name in accessed:
+            for cand in (os.path.join(image_dir, name), os.path.join(image_dir, os.path.splitext(name)[0] + ".webp")):
+                try:
+                    os.remove(cand)
+                except OSError:
+                    pass
     print(f"agentnet: written {written} episodes, rejected {rejected}")
     return written, rejected
 
