@@ -11,9 +11,11 @@ import tarfile
 import os
 
 EXPORT = "/Users/devin/repos/Slipstream/data/exports/current"
+BLOBS = "/Users/devin/repos/Slipstream/data/blobs"
 
 def main():
     mac_list, vm_list, chunk_id, max_files = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+    slice_base = int(sys.argv[5]) if len(sys.argv) > 5 else chunk_id
     with open(mac_list) as f:
         have = set(line.strip() for line in f if line.strip())
     with open(vm_list) as f:
@@ -21,7 +23,7 @@ def main():
     delta = [p for p in mine if p not in have]
     print(f"delta total: {len(delta)}")
     # chunks are deterministic: chunk_id slices into the delta
-    start = chunk_id * max_files
+    start = slice_base * max_files
     chunk = delta[start:start + max_files]
     print(f"chunk {chunk_id}: {len(chunk)} files (delta[{start}:{start+max_files}])")
     if not chunk:
@@ -33,10 +35,12 @@ def main():
             f.write(f"media/blobs/{rel}\n")
     out = f"/tmp/mincr-{chunk_id}.tar.zst"
     # stream tar straight into zstd: peak disk = compressed output only
-    zproc = subprocess.Popen(["zstd", "-19", "-T4", "-o", out], stdin=subprocess.PIPE)
+    zproc = subprocess.Popen(["zstd", "-5", "-T4", "-o", out], stdin=subprocess.PIPE)
     with tarfile.open(fileobj=zproc.stdin, mode="w|") as tar:
         for rel in chunk:
             full = os.path.join(EXPORT, "media/blobs", rel)
+            if not os.path.exists(full):
+                full = os.path.join(BLOBS, rel)
             if os.path.exists(full):
                 tar.add(full, arcname=f"blobs/{rel}", recursive=False)
     zproc.stdin.close()

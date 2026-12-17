@@ -59,3 +59,19 @@ NOTE: m2w import parallelized x3 processes (shard ranges 0-3/4-7/8-10). If VM sl
 - offload.py pending_media path bug FIXED (media/ prefix) — incr-0001 verified in archive (64,255 files) but deletion only freed 498 stragglers; most already gone. incr-0002 building via /tmp/build_incr2.py.
 - VM disk crisis pattern: production pauses at 2Gi watchdog; staging deleted is ALWAYS retransferable from Robert machine.
 - Supervisor: supervise-forever.sh auto-restart wrapper; pipeline lane limit 2; verify_export killed deliberately (obsolete while running, verify at freeze).
+
+## 2026-12-16 bulk media offload (in progress)
+- Shipping ALL export media to Robert's archive in 15k-file chunks (mincr-N): build src/build_mincr.py → local_copy → his watcher (~/slipstream-archive/increments/mincr_watcher.sh + mincr_merge.py) FULL-verifies+merges → delete from VM only after .verified marker. Chunks are slices of the delta list at /tmp/vm_media_list.txt minus /tmp/mac_media_list.txt (621,206 files, 15k per chunk: chunk N = delta[N*15000:(N+1)*15000]). NOTE: chunks 0,1,2 used 30k indexing = delta[0:90000]; 15k indexing resumes exactly at 90000 — no overlap, no gap.
+- Delta list is a SNAPSHOT — media created after snapshot ships in a later pass.
+- /tmp wiped on restart: rebuild vm_media_list (find data/exports/current/media -name "*.webp"), re-copy mac_media_list, redownload mincr scripts from repo/git or rewrite. Indexing continuation: count verified markers on his machine.
+- missing-batch.tar.zst (14,213 non-terminal AgentNet images) re-extracted into dataxfer staging — COMPLETE.
+- Production supervisor PAUSED during bulk offload (disk); restart with supervise-forever.sh after.
+
+## AgentNet image gap (found 2026-12-16 ~15:45)
+- 3,823 gate-passing episodes unimported; 1,261 fully image-ready (workers processing); 32,849 unique images missing blocking ~2,562 episodes. List at /tmp/missing3.txt (regenerate: scan agentnet.jsonl gates task_completed+align>=9+eff>=8, exclude imported, diff traj images vs dataxfer staging).
+- Images must be extracted from images-fixed.zip on Robert's machine (zip entries are uuid.png), converted to webp, shipped as tar.zst, extracted into dataxfer/agentnet/images/.
+
+## ep_id collision bug fixed (2026-12-16 ~16:50)
+- agentnet episode ids were task_id[:12] = minute-timestamp prefix: different episodes in the same minute collided, and skip-existing silently dropped them (~733 shadowed + blocked most of 1,261 ready episodes; workers finished with written≈0).
+- Fix: ep_id now task_id.replace('_','-')[:40] in BOTH src/agentnet_worker.py and src/import_agentnet.py; skip checks both new and legacy forms to avoid reimporting. Workers relaunched as logs/agentnet-fix-*.log.
+- Gate-passing total is 9,017 episodes (not 6,500): 4,606 imported pre-fix, rest blocked on missing images (missing3.txt extraction) or previously shadowed.

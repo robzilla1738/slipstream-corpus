@@ -176,7 +176,7 @@ def convert_trajectory(row, image_lookup, exclude_dhashes=None):
     from privacy import scan_image_privacy
     from util import compress_image_bytes, content_address_blob, image_stats
     tid = row.get("task_id") or "unknown"
-    episode_id = f"agentnet-{tid[:12]}"
+    episode_id = f"agentnet-{tid.replace(chr(95), chr(45))[:40]}"
     meta = row.get("_meta") or {}
     if row.get("task_completed") is not True:
         return None, {"reason": "task_incomplete", "episode_id": episode_id}
